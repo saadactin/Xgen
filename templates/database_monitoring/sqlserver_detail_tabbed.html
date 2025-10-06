@@ -1,0 +1,910 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ server.name }} - SQL Server Monitoring{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Vertical Tab Styling */
+    .vertical-tabs {
+        display: flex;
+        min-height: 600px;
+        background: #fff;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    
+    .tab-nav {
+        width: 250px;
+        background: #f8f9fa;
+        border-right: 1px solid #dee2e6;
+        border-radius: 8px 0 0 8px;
+        overflow-y: auto;
+        max-height: 80vh;
+    }
+    
+    .tab-nav .nav-link {
+        border: none;
+        border-radius: 0;
+        padding: 12px 20px;
+        color: #495057;
+        font-weight: 500;
+        border-left: 3px solid transparent;
+        transition: all 0.3s ease;
+    }
+    
+    .tab-nav .nav-link:hover {
+        background: #e9ecef;
+        color: #212529;
+        border-left-color: #007bff;
+    }
+    
+    .tab-nav .nav-link.active {
+        background: #007bff;
+        color: white;
+        border-left-color: #0056b3;
+    }
+    
+    .tab-nav .nav-link i {
+        width: 20px;
+        margin-right: 10px;
+    }
+    
+    .tab-content {
+        flex: 1;
+        padding: 20px;
+        overflow-y: auto;
+        max-height: 80vh;
+    }
+    
+    .tab-pane {
+        display: none;
+    }
+    
+    .tab-pane.active {
+        display: block;
+    }
+    
+    /* Chart Grid Layout */
+    .chart-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+        gap: 20px;
+        margin-bottom: 20px;
+    }
+    
+    .chart-card {
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        border: 1px solid #e9ecef;
+    }
+    
+    .chart-card .card-header {
+        padding: 12px 16px;
+        border-bottom: 1px solid #e9ecef;
+        background: #f8f9fa;
+        border-radius: 8px 8px 0 0;
+    }
+    
+    .chart-card .card-header h6 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        color: #495057;
+    }
+    
+    .chart-card .card-body {
+        padding: 16px;
+    }
+    
+    .chart-container {
+        position: relative;
+        height: 300px;
+        width: 100%;
+    }
+    
+    /* Metric Cards */
+    .metric-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    
+    .metric-good { border-left-color: #28a745; }
+    .metric-warning { border-left-color: #ffc107; }
+    .metric-danger { border-left-color: #dc3545; }
+    .metric-info { border-left-color: #17a2b8; }
+    
+    /* Status indicators */
+    .status-online { color: #28a745; }
+    .status-offline { color: #dc3545; }
+    .status-maintenance { color: #ffc107; }
+    .status-error { color: #e74c3c; }
+    
+    /* Responsive adjustments */
+    @media (max-width: 768px) {
+        .vertical-tabs {
+            flex-direction: column;
+        }
+        
+        .tab-nav {
+            width: 100%;
+            border-right: none;
+            border-bottom: 1px solid #dee2e6;
+            border-radius: 8px 8px 0 0;
+        }
+        
+        .chart-grid {
+            grid-template-columns: 1fr;
+        }
+        
+        .chart-container {
+            height: 250px;
+        }
+    }
+    
+    /* Loading states */
+    .loading-placeholder {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 200px;
+        color: #6c757d;
+    }
+    
+    .loading-placeholder i {
+        margin-right: 10px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-database me-2"></i>{{ server.name }}
+                        <span class="badge bg-{% if server.status == 'online' %}success{% elif server.status == 'offline' %}danger{% elif server.status == 'maintenance' %}warning{% else %}secondary{% endif %} ms-2">
+                            {{ server.get_status_display }}
+                        </span>
+                    </h1>
+                    <p class="text-muted mb-0">
+                        {{ server.database_type.display_name }} • {{ server.hostname }}:{{ server.port }} • {{ server.get_environment_display }}
+                    </p>
+                </div>
+                <div>
+                    <div class="btn-group" role="group">
+                        <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="btn btn-outline-secondary">
+                            <i class="fas fa-th-large me-1"></i>Grid View
+                        </a>
+                        <a href="{% url 'database_monitoring:server_list' %}" class="btn btn-outline-secondary">
+                            <i class="fas fa-arrow-left me-1"></i>Back to Servers
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Current Metrics Summary -->
+    {% if metrics_with_percentages %}
+    <div class="row mb-4">
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card metric-card {% if metrics_with_percentages.cpu_usage_percent > 80 %}metric-danger{% elif metrics_with_percentages.cpu_usage_percent > 60 %}metric-warning{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">CPU Usage</div>
+                            <div class="h5 mb-0 font-weight-bold">{{ metrics_with_percentages.cpu_usage_percent|floatformat:1 }}%</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-microchip fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card metric-card {% if metrics_with_percentages.memory_usage_percent > 85 %}metric-danger{% elif metrics_with_percentages.memory_usage_percent > 70 %}metric-warning{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">Memory Usage</div>
+                            <div class="h5 mb-0 font-weight-bold">
+                                {{ metrics_with_percentages.memory_usage_percent|floatformat:1 }}%
+                            </div>
+                            <div class="small text-muted">
+                                Used: {{ metrics_with_percentages.used_memory_mb|floatformat:0 }} MB<br>
+                                Available: {{ metrics_with_percentages.available_memory_mb|floatformat:0 }} MB<br>
+                                Total: {{ metrics_with_percentages.total_memory_mb|floatformat:0 }} MB
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-memory fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card metric-card {% if metrics_with_percentages.connections_percent > 80 %}metric-danger{% elif metrics_with_percentages.connections_percent > 60 %}metric-warning{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">Connections</div>
+                            <div class="h5 mb-0 font-weight-bold">
+                                {{ metrics_with_percentages.user_connections }}
+                            </div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-users fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card metric-card {% if metrics_with_percentages.buffer_cache_hit_ratio < 90 %}metric-danger{% elif metrics_with_percentages.buffer_cache_hit_ratio < 95 %}metric-warning{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">Buffer Cache Hit</div>
+                            <div class="h5 mb-0 font-weight-bold">{{ metrics_with_percentages.buffer_cache_hit_ratio|floatformat:1 }}%</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-hdd fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Vertical Tabbed Interface -->
+    <div class="vertical-tabs">
+        <!-- Tab Navigation -->
+        <div class="tab-nav">
+            <div class="nav flex-column nav-pills" id="v-pills-tab" role="tablist" aria-orientation="vertical">
+                <button class="nav-link active" id="v-pills-backup-tab" data-bs-toggle="pill" data-bs-target="#v-pills-backup" type="button" role="tab">
+                    <i class="fas fa-save"></i>Backup
+                </button>
+                <button class="nav-link" id="v-pills-connection-tab" data-bs-toggle="pill" data-bs-target="#v-pills-connection" type="button" role="tab">
+                    <i class="fas fa-plug"></i>Connection
+                </button>
+                <button class="nav-link" id="v-pills-cpu-tab" data-bs-toggle="pill" data-bs-target="#v-pills-cpu" type="button" role="tab">
+                    <i class="fas fa-microchip"></i>CPU
+                </button>
+                <button class="nav-link" id="v-pills-disk-tab" data-bs-toggle="pill" data-bs-target="#v-pills-disk" type="button" role="tab">
+                    <i class="fas fa-hdd"></i>Disk
+                </button>
+                <button class="nav-link" id="v-pills-memory-tab" data-bs-toggle="pill" data-bs-target="#v-pills-memory" type="button" role="tab">
+                    <i class="fas fa-memory"></i>Memory
+                </button>
+                <button class="nav-link" id="v-pills-network-tab" data-bs-toggle="pill" data-bs-target="#v-pills-network" type="button" role="tab">
+                    <i class="fas fa-network-wired"></i>Network
+                </button>
+                <button class="nav-link" id="v-pills-session-tab" data-bs-toggle="pill" data-bs-target="#v-pills-session" type="button" role="tab">
+                    <i class="fas fa-users"></i>Session
+                </button>
+                <button class="nav-link" id="v-pills-wait-tab" data-bs-toggle="pill" data-bs-target="#v-pills-wait" type="button" role="tab">
+                    <i class="fas fa-clock"></i>Wait
+                </button>
+            </div>
+        </div>
+
+        <!-- Tab Content -->
+        <div class="tab-content" id="v-pills-tabContent">
+            <!-- Backup Tab -->
+            <div class="tab-pane fade show active" id="v-pills-backup" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-save me-2"></i>Backup Monitoring</h4>
+                <div class="chart-grid">
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-play me-2"></i>Active Backup Jobs</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="activeBackupJobsChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-calendar-times me-2"></i>Longest Time Without DB Backup (Diff/Full)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="longestTimeWithoutBackupChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-calendar-check me-2"></i>Longest Time Without Full Backup</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="longestTimeWithoutFullBackupChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-file-alt me-2"></i>Longest Time Without Transaction Log Backup</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="longestTimeWithoutLogBackupChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-archive me-2"></i>Size of Transaction Logs Not Yet Archived</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="transactionLogSizeChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-database me-2"></i>Sum of All Backup Assets Required for Recovery (GB)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="backupAssetsChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Connection Tab -->
+            <div class="tab-pane fade" id="v-pills-connection" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-plug me-2"></i>Connection Monitoring</h4>
+                <div class="chart-grid">
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-desktop me-2"></i>Connected Devices</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="connectedDevicesChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-user me-2"></i>Connected Users</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="connectedUsersChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-users me-2"></i>Sessions</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="sessionsChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CPU Tab -->
+            <div class="tab-pane fade" id="v-pills-cpu" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-microchip me-2"></i>CPU Monitoring</h4>
+                <div class="chart-grid">
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-microchip me-2"></i>Core Count <i class="fas fa-code text-info" onclick="showCoreCountProcessesDrillDown()" style="cursor: pointer;" title="Click to see top processes"></i></h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container" style="cursor: pointer;" onclick="showCoreCountProcessesDrillDown()">
+                                <canvas id="coreCountChart" style="cursor: pointer;"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-server me-2"></i>Instance CPU Utilization %</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="instanceCpuUtilizationChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-desktop me-2"></i>O/S CPU Utilization %</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="osCpuUtilizationChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-exclamation-triangle me-2"></i>Signal Waits</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="signalWaitsChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Disk Tab -->
+            <div class="tab-pane fade" id="v-pills-disk" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-hdd me-2"></i>Disk Monitoring</h4>
+                <div class="chart-grid">
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-book-open me-2"></i>Page Reads (pages/s)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="pageReadsChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-edit me-2"></i>Page Writes (pages/s)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="pageWritesChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-tachometer-alt me-2"></i>SQL Disk Read Latency (ms)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="sqlDiskReadLatencyChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-tachometer-alt me-2"></i>SQL Disk Write Latency (ms)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="sqlDiskWriteLatencyChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-clock me-2"></i>Avg. I/O Wait Time (s)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="totalIoWaitTimeChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-clock me-2"></i>Avg. Read I/O Wait Time (s)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="totalReadIoWaitTimeChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-clock me-2"></i>Avg. Write I/O Wait Time (s)</h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="chart-container">
+                                <canvas id="totalWriteIoWaitTimeChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Memory Tab -->
+            <div class="tab-pane fade" id="v-pills-memory" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-memory me-2"></i>Memory Monitoring</h4>
+                <div class="loading-placeholder">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span>Memory monitoring charts will be implemented here...</span>
+                </div>
+            </div>
+
+            <!-- Network Tab -->
+            <div class="tab-pane fade" id="v-pills-network" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-network-wired me-2"></i>Network Monitoring</h4>
+                <div class="loading-placeholder">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span>Network monitoring charts will be implemented here...</span>
+                </div>
+            </div>
+
+            <!-- Session Tab -->
+            <div class="tab-pane fade" id="v-pills-session" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-users me-2"></i>Session Monitoring</h4>
+                <div class="loading-placeholder">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span>Session monitoring charts will be implemented here...</span>
+                </div>
+            </div>
+
+            <!-- Wait Tab -->
+            <div class="tab-pane fade" id="v-pills-wait" role="tabpanel">
+                <h4 class="mb-4"><i class="fas fa-clock me-2"></i>Wait Monitoring</h4>
+                <div class="loading-placeholder">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span>Wait monitoring charts will be implemented here...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Chart.js Library -->
+<script src="{% static 'vendor/chartjs/chart.min.js' %}"></script>
+
+<script>
+// Function to get CSRF token from cookies
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            // Does this cookie string begin with the name we want?
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+// Initialize charts when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    initializeCharts();
+});
+
+function initializeCharts() {
+    // Initialize all charts with placeholder data
+    const chartConfigs = {
+        'activeBackupJobsChart': { label: 'Active Backup Jobs', color: '#28a745' },
+        'longestTimeWithoutBackupChart': { label: 'Longest Time Without Backup (hours)', color: '#dc3545' },
+        'longestTimeWithoutFullBackupChart': { label: 'Longest Time Without Full Backup (hours)', color: '#ffc107' },
+        'longestTimeWithoutLogBackupChart': { label: 'Longest Time Without Log Backup (hours)', color: '#17a2b8' },
+        'transactionLogSizeChart': { label: 'Transaction Log Size (MB)', color: '#6f42c1' },
+        'backupAssetsChart': { label: 'Backup Assets (GB)', color: '#fd7e14' },
+        'connectedDevicesChart': { label: 'Connected Devices', color: '#20c997' },
+        'connectedUsersChart': { label: 'Connected Users', color: '#e83e8c' },
+        'sessionsChart': { label: 'Sessions', color: '#6c757d' },
+        'coreCountChart': { label: 'Core Count', color: '#007bff' },
+        'instanceCpuUtilizationChart': { label: 'Instance CPU Utilization (%)', color: '#28a745' },
+        'osCpuUtilizationChart': { label: 'O/S CPU Utilization (%)', color: '#ffc107' },
+        'signalWaitsChart': { label: 'Signal Waits', color: '#dc3545' },
+        'pageReadsChart': { label: 'Page Reads (pages/s)', color: '#28a745' },
+        'pageWritesChart': { label: 'Page Writes (pages/s)', color: '#ffc107' },
+        'sqlDiskReadLatencyChart': { label: 'SQL Disk Read Latency (ms)', color: '#dc3545' },
+        'sqlDiskWriteLatencyChart': { label: 'SQL Disk Write Latency (ms)', color: '#6f42c1' },
+        'totalIoWaitTimeChart': { label: 'Avg. I/O Wait Time (s)', color: '#fd7e14' },
+        'totalReadIoWaitTimeChart': { label: 'Avg. Read I/O Wait Time (s)', color: '#20c997' },
+        'totalWriteIoWaitTimeChart': { label: 'Avg. Write I/O Wait Time (s)', color: '#e83e8c' }
+    };
+
+    Object.keys(chartConfigs).forEach(chartId => {
+        const canvas = document.getElementById(chartId);
+        if (canvas) {
+            const config = chartConfigs[chartId];
+            createLineChart(canvas, config.label, config.color);
+        }
+    });
+}
+
+function createLineChart(canvas, label, color) {
+    const ctx = canvas.getContext('2d');
+    
+    // Generate sample data (replace with real data from your backend)
+    const labels = [];
+    const data = [];
+    const now = new Date();
+    
+    for (let i = 23; i >= 0; i--) {
+        const time = new Date(now.getTime() - (i * 60 * 60 * 1000));
+        labels.push(time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
+        data.push(Math.random() * 100);
+    }
+    
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: label,
+                data: data,
+                borderColor: color,
+                backgroundColor: color + '20',
+                borderWidth: 2,
+                fill: true,
+                tension: 0.4,
+                pointRadius: 3,
+                pointHoverRadius: 5
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    mode: 'index',
+                    intersect: false
+                }
+            },
+            scales: {
+                x: {
+                    display: true,
+                    title: {
+                        display: true,
+                        text: 'Time'
+                    }
+                },
+                y: {
+                    display: true,
+                    title: {
+                        display: true,
+                        text: label.split('(')[0].trim()
+                    },
+                    beginAtZero: true
+                }
+            },
+            interaction: {
+                mode: 'nearest',
+                axis: 'x',
+                intersect: false
+            }
+        }
+    });
+}
+
+// Tab switching functionality
+document.addEventListener('DOMContentLoaded', function() {
+    const tabLinks = document.querySelectorAll('[data-bs-toggle="pill"]');
+    
+    tabLinks.forEach(link => {
+        link.addEventListener('click', function(e) {
+            // Remove active class from all tabs
+            tabLinks.forEach(l => l.classList.remove('active'));
+            
+            // Add active class to clicked tab
+            this.classList.add('active');
+            
+            // Show corresponding content
+            const target = this.getAttribute('data-bs-target');
+            const tabPanes = document.querySelectorAll('.tab-pane');
+            tabPanes.forEach(pane => {
+                pane.classList.remove('show', 'active');
+                if (pane.id === target.substring(1)) {
+                    pane.classList.add('show', 'active');
+                }
+            });
+        });
+    });
+});
+
+// Function to show top processes when Core Count chart is clicked
+function showCoreCountProcessesDrillDown() {
+    console.log('🚀 Core Count chart clicked!');
+    alert('Core Count chart clicked! Opening top processes...');
+    
+    // Prevent multiple modals from opening
+    const existingModal = document.getElementById('topProcessesModal');
+    if (existingModal) {
+        console.log('❌ Modal already exists');
+        return; // Modal already exists, don't create another
+    }
+    
+    // Create a modal to display the top processes
+    const modalHtml = `
+        <div class="modal fade" id="topProcessesModal" tabindex="-1">
+            <div class="modal-dialog modal-xl">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            <i class="fas fa-microchip me-2"></i>Top 3 CPU Consuming Processes
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="topProcessesLoading" class="text-center py-4">
+                            <i class="fas fa-spinner fa-spin fa-2x"></i>
+                            <p class="mt-2">Loading top processes...</p>
+                        </div>
+                        <div id="topProcessesContent" style="display: none;">
+                            <div class="table-responsive">
+                                <table class="table table-striped table-hover">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Session ID</th>
+                                            <th>Login Name</th>
+                                            <th>Program</th>
+                                            <th>Host</th>
+                                            <th>Status</th>
+                                            <th>CPU Time (ms)</th>
+                                            <th>Reads</th>
+                                            <th>Writes</th>
+                                            <th>Logical Reads</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="topProcessesTableBody">
+                                        <!-- Data will be populated here -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div id="topProcessesError" style="display: none;">
+                            <div class="alert alert-danger">
+                                <i class="fas fa-exclamation-triangle me-2"></i>
+                                <strong>Error:</strong> <span id="topProcessesErrorText"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-success" onclick="refreshTopProcesses()">
+                            <i class="fas fa-sync-alt me-2"></i>Refresh
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Add modal to body
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    
+    // Show the modal
+    const modal = new bootstrap.Modal(document.getElementById('topProcessesModal'));
+    modal.show();
+    
+    // Remove modal from DOM when closed
+    document.getElementById('topProcessesModal').addEventListener('hidden.bs.modal', function () {
+        this.remove();
+    });
+    
+    // Load the top processes data
+    loadTopProcesses();
+}
+
+// Function to load top processes data
+function loadTopProcesses() {
+    // Show loading state
+    document.getElementById('topProcessesLoading').style.display = 'block';
+    document.getElementById('topProcessesContent').style.display = 'none';
+    document.getElementById('topProcessesError').style.display = 'none';
+    
+    // Get server ID from the URL (assuming it's in the URL path)
+    const pathParts = window.location.pathname.split('/');
+    const serverIdIndex = pathParts.findIndex(part => part === 'sqlserver') + 1;
+    const serverId = pathParts[serverIdIndex];
+    
+    if (!serverId) {
+        showTopProcessesError('Could not determine server ID');
+        return;
+    }
+    
+    // Make API call to get top processes
+    fetch(`/database/monitoring/sqlserver/${serverId}/top-processes/`, {
+        method: 'GET',
+        headers: {
+            'X-CSRFToken': getCookie('csrftoken'),
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        document.getElementById('topProcessesLoading').style.display = 'none';
+        
+        if (data.success) {
+            displayTopProcesses(data.processes);
+        } else {
+            showTopProcessesError(data.error || 'Failed to load top processes');
+        }
+    })
+    .catch(error => {
+        document.getElementById('topProcessesLoading').style.display = 'none';
+        showTopProcessesError('Network error: ' + error.message);
+    });
+}
+
+// Function to display top processes in the table
+function displayTopProcesses(processes) {
+    const tableBody = document.getElementById('topProcessesTableBody');
+    tableBody.innerHTML = '';
+    
+    if (!processes || processes.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="9" class="text-center text-muted">No processes found</td></tr>';
+    } else {
+        processes.forEach(process => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td>${process.session_id}</td>
+                <td>${process.login_name}</td>
+                <td>${process.program_name}</td>
+                <td>${process.host_name}</td>
+                <td><span class="badge ${process.status === 'running' ? 'bg-success' : 'bg-secondary'}">${process.status}</span></td>
+                <td>${process.cpu_time_ms}</td>
+                <td>${process.reads.toLocaleString()}</td>
+                <td>${process.writes.toLocaleString()}</td>
+                <td>${process.logical_reads.toLocaleString()}</td>
+            `;
+            tableBody.appendChild(row);
+        });
+    }
+    
+    document.getElementById('topProcessesContent').style.display = 'block';
+}
+
+// Function to show error message
+function showTopProcessesError(message) {
+    document.getElementById('topProcessesErrorText').textContent = message;
+    document.getElementById('topProcessesError').style.display = 'block';
+}
+
+// Function to refresh top processes data
+function refreshTopProcesses() {
+    loadTopProcesses();
+}
+</script>
+{% endblock %} 

@@ -1,0 +1,3 @@
+C:/Users/SaadSayyed/Desktop/XgenDB-ActBranch/venv/Scripts/python.exe manage.py runserver
+
+seBasicParsing : admin

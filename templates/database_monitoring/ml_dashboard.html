@@ -1,0 +1,4077 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Production ML Analysis - {{ server.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    :root {
+        --primary-blue: #007bff;
+        --success-green: #28a745;
+        --warning-orange: #ffc107;
+        --danger-red: #dc3545;
+        --info-cyan: #17a2b8;
+        --dark-gray: #495057;
+        --light-gray: #f8f9fa;
+    }
+
+    .ml-analysis-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 12px 16px;
+        border-radius: 8px;
+        margin-bottom: 16px;
+    }
+
+    .ml-analysis-header h1 {
+        font-size: 1.5rem;
+        margin-bottom: 4px;
+    }
+
+    .ml-analysis-header h2 {
+        font-size: 1.1rem;
+        margin-bottom: 8px;
+    }
+
+    .ml-analysis-header p {
+        font-size: 0.9rem;
+        margin-bottom: 0;
+    }
+
+    .metric-card {
+        background: white;
+        border: 1px solid #e3e6f0;
+        border-radius: 8px;
+        padding: 12px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+        transition: all 0.3s ease;
+    }
+
+    .metric-card:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+
+    .prediction-accuracy {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        background: linear-gradient(45deg, #f8f9fa, #e9ecef);
+        border-radius: 6px;
+        margin: 6px 0;
+    }
+
+    .accuracy-score {
+        font-size: 18px;
+        font-weight: bold;
+    }
+
+    .accuracy-excellent { color: var(--success-green); }
+    .accuracy-good { color: var(--primary-blue); }
+    .accuracy-fair { color: var(--warning-orange); }
+    .accuracy-poor { color: var(--danger-red); }
+
+    .comparison-chart-container {
+        position: relative;
+        height: 300px;
+        background: white;
+        border-radius: 6px;
+        padding: 12px;
+        margin: 8px 0;
+    }
+
+    .future-prediction-container {
+        background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        color: white;
+        border-radius: 8px;
+        padding: 16px;
+        margin: 12px 0;
+    }
+
+    .confidence-indicator {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: bold;
+        text-transform: uppercase;
+    }
+
+    .confidence-high { background: var(--success-green); color: white; }
+    .confidence-medium { background: var(--warning-orange); color: white; }
+    .confidence-low { background: var(--danger-red); color: white; }
+
+    .model-status-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 12px;
+        margin: 12px 0;
+    }
+
+    .model-status-card {
+        background: white;
+        border-left: 3px solid var(--primary-blue);
+        border-radius: 6px;
+        padding: 12px;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+    }
+
+    .model-healthy { border-left-color: var(--success-green); }
+    .model-warning { border-left-color: var(--warning-orange); }
+    .model-error { border-left-color: var(--danger-red); }
+
+    .alert-prediction {
+        background: linear-gradient(45deg, #ff6b6b, #ee5a24);
+        color: white;
+        padding: 8px 12px;
+        border-radius: 6px;
+        margin: 6px 0;
+        border-left: 3px solid #d63031;
+    }
+
+    .alert-prediction.warning {
+        background: linear-gradient(45deg, #fdcb6e, #e17055);
+        border-left-color: #e17055;
+    }
+
+    .mape-indicator {
+        display: inline-block;
+        padding: 4px 8px;
+        border-radius: 12px;
+        font-weight: bold;
+        font-size: 12px;
+    }
+
+    .mape-excellent { background: #d4edda; color: #155724; }
+    .mape-good { background: #d1ecf1; color: #0c5460; }
+    .mape-fair { background: #fff3cd; color: #856404; }
+    .mape-poor { background: #f8d7da; color: #721c24; }
+
+    .section-divider {
+        border: none;
+        height: 2px;
+        background: linear-gradient(90deg, var(--primary-blue), var(--info-cyan));
+        margin: 20px 0 16px 0;
+        border-radius: 1px;
+    }
+
+    .loading-spinner {
+        display: inline-block;
+        width: 16px;
+        height: 16px;
+        border: 2px solid #f3f3f3;
+        border-top: 2px solid var(--primary-blue);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+
+    /* Compact styling */
+    .compact-section {
+        margin-bottom: 16px;
+    }
+
+    .compact-section h3 {
+        font-size: 1.2rem;
+        margin-bottom: 8px;
+    }
+
+    .compact-section h5 {
+        font-size: 1rem;
+        margin-bottom: 6px;
+    }
+
+    .compact-section h6 {
+        font-size: 0.9rem;
+        margin-bottom: 4px;
+    }
+
+    .compact-card {
+        padding: 8px 12px;
+        margin-bottom: 8px;
+    }
+
+    .compact-chart {
+        height: 250px;
+        padding: 8px;
+    }
+
+    .compact-header {
+        padding: 8px 12px;
+    }
+
+    .compact-header h1 {
+        font-size: 1.3rem;
+        margin-bottom: 2px;
+    }
+
+    .compact-header h2 {
+        font-size: 1rem;
+        margin-bottom: 4px;
+    }
+
+    .compact-header p {
+        font-size: 0.8rem;
+    }
+
+    .compact-buttons .btn {
+        font-size: 0.8rem;
+        padding: 4px 8px;
+    }
+
+    .compact-form .form-label {
+        font-size: 0.8rem;
+        margin-bottom: 2px;
+    }
+
+    .compact-form .form-select {
+        font-size: 0.8rem;
+        padding: 4px 8px;
+    }
+
+    .compact-text {
+        font-size: 0.85rem;
+    }
+
+    .compact-small {
+        font-size: 0.75rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Header Section -->
+    <div class="ml-analysis-header compact-header">
+        <div class="row align-items-center">
+            <div class="col-md-8">
+                <h1 class="mb-1">
+                    <i class="fas fa-brain me-2"></i>Production ML Analysis
+                </h1>
+                <h2 class="h5 mb-2">{{ server.name }}</h2>
+                <p class="mb-0">
+                    <i class="fas fa-server me-1"></i>{{ server.hostname }}:{{ server.port }}
+                    <span class="ms-3"><i class="fas fa-database me-1"></i>{{ server.database_type }}</span>
+                </p>
+            </div>
+            <div class="col-md-4 text-end compact-buttons">
+                <button class="btn btn-light btn-sm me-1" onclick="refreshAllAnalysis()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+                <button class="btn btn-outline-light btn-sm" onclick="trainModels()">
+                    <i class="fas fa-brain me-1"></i>Train Models
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-danger alert-dismissible fade show py-2" role="alert">
+        <i class="fas fa-exclamation-triangle me-1"></i>
+        <strong>Analysis Error:</strong> {{ error }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    {% endif %}
+
+    <!-- Model Validation & Accuracy Section -->
+    <div class="row compact-section">
+        <div class="col-12">
+            <h3 class="text-dark mb-2">
+                <i class="fas fa-check-double me-1"></i>Model Validation & Accuracy
+            </h3>
+            <div id="model-validation-container">
+                <div class="text-center py-2">
+                    <div class="loading-spinner me-1"></div>
+                    Loading validation metrics...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <hr class="section-divider">
+
+    <!-- Actual vs Predicted Comparison -->
+    <div class="row compact-section">
+        <div class="col-12">
+            <h3 class="text-dark mb-2">
+                <i class="fas fa-chart-line me-1"></i>Actual vs Predicted Performance
+            </h3>
+            
+            <div class="row">
+                <!-- CPU Performance Chart -->
+                <div class="col-md-12">
+                    <div class="metric-card compact-card">
+                        <h5 class="text-danger mb-2">
+                            <i class="fas fa-microchip me-1"></i>CPU Performance Analysis
+                        </h5>
+                        <div class="row">
+                            <div class="col-lg-8">
+                                <div class="comparison-chart-container compact-chart">
+                                    <canvas id="cpuActualVsPredictedChart"></canvas>
+                                </div>
+                            </div>
+                            <div class="col-lg-4">
+                                <h6 class="compact-text">CPU Performance Summary</h6>
+                                <div id="cpu-comparison-summary">
+                                    <small class="text-muted compact-small">CPU analysis loading...</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="row mt-3">
+                <!-- Memory Performance Chart -->
+                <div class="col-md-12">
+                    <div class="metric-card compact-card">
+                        <h5 class="text-primary mb-2">
+                            <i class="fas fa-memory me-1"></i>Memory Performance Analysis
+                        </h5>
+                        <div class="row">
+                            <div class="col-lg-8">
+                                <div class="comparison-chart-container compact-chart">
+                                    <canvas id="memoryActualVsPredictedChart"></canvas>
+                                </div>
+                            </div>
+                            <div class="col-lg-4">
+                                <h6 class="compact-text">Memory Performance Summary</h6>
+                                <div id="memory-comparison-summary">
+                                    <small class="text-muted compact-small">Memory analysis loading...</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <hr class="section-divider">
+
+    <!-- Advanced ML Predictions Section -->
+    <div class="row compact-section">
+        <div class="col-12">
+            <h3 class="text-dark mb-2">
+                <i class="fas fa-brain me-1"></i>Advanced ML Predictions
+            </h3>
+            
+            <!-- User-Friendly Forecast Summary -->
+            <div class="metric-card compact-card mb-3">
+                <h5 class="compact-text mb-3">
+                    <i class="fas fa-chart-line me-1"></i>Forecast Summary (Next 24 Hours)
+                </h5>
+                <div class="table-responsive">
+                    <table class="table table-sm table-borderless">
+                        <thead>
+                            <tr class="compact-text">
+                                <th>Metric</th>
+                                <th>Current</th>
+                                <th>Forecast Avg</th>
+                                <th>Timing</th>
+                                <th>Trend</th>
+                                <th>Status</th>
+                                <th>Recommendation</th>
+                            </tr>
+                        </thead>
+                        <tbody id="forecast-summary-table">
+                            <tr>
+                                <td colspan="6" class="text-center py-3">
+                                    <div class="loading-spinner me-2"></div>
+                                    Loading forecast data...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+
+        </div>
+    </div>
+
+    <hr class="section-divider">
+
+    <!-- Session/Connection Forecast Analysis -->
+    <div class="row compact-section">
+        <div class="col-12">
+            <h3 class="text-dark mb-2">
+                <i class="fas fa-users me-1"></i>Session/Connection Forecast Analysis
+            </h3>
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="metric-card compact-card">
+                        <h5 class="text-primary mb-2">
+                            <i class="fas fa-chart-line me-1"></i>Connection Trends & Predictions
+                        </h5>
+                        <div class="comparison-chart-container compact-chart" style="height: 300px;">
+                            <canvas id="sessionConnectionForecastChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="metric-card compact-card">
+                        <h6 class="compact-text">Connection Metrics</h6>
+                        <div id="connection-metrics">
+                            <div class="text-center py-2">
+                                <div class="loading-spinner me-1"></div>
+                                Loading connection data...
+                            </div>
+                        </div>
+                        <hr class="my-2">
+                        <h6 class="compact-text">Peak Periods</h6>
+                        <div id="connection-peak-periods">
+                            <small class="text-muted compact-small">Analyzing peak connection times...</small>
+                        </div>
+                        <hr class="my-2">
+                        <h6 class="compact-text">Capacity Planning</h6>
+                        <div id="connection-capacity-planning">
+                            <small class="text-muted compact-small">Calculating capacity requirements...</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <hr class="section-divider">
+
+    <!-- ML-Based Recommendations Section -->
+    <div class="row compact-section">
+        <div class="col-12">
+            <h3 class="text-dark mb-2">
+                <i class="fas fa-lightbulb me-1"></i>ML-Based Recommendations
+            </h3>
+            
+            <!-- Query Optimization Suggestions -->
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="metric-card compact-card">
+                        <h5 class="text-warning mb-2">
+                            <i class="fas fa-search me-1"></i>Query Optimization Suggestions
+                        </h5>
+                        <div id="query-optimization-suggestions">
+                            <div class="text-center py-2">
+                                <div class="loading-spinner me-1"></div>
+                                Analyzing query performance...
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Auto Tuning Suggestions -->
+            <div class="row">
+                <div class="col-12">
+                    <div class="metric-card compact-card">
+                        <h5 class="text-success mb-2">
+                            <i class="fas fa-cogs me-1"></i>Auto Tuning Suggestions
+                        </h5>
+                        <div id="auto-tuning-suggestions">
+                            <div class="text-center py-2">
+                                <div class="loading-spinner me-1"></div>
+                                Generating tuning recommendations...
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Include Chart.js with date adapters -->
+<script src="https://cdn.jsdelivr.net/npm/moment@2.29.4/moment.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@2.9.4/dist/Chart.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-moment@1.0.1/dist/chartjs-adapter-moment.min.js"></script>
+
+<script>
+// Global variables for charts
+let cpuActualVsPredictedChart = null;
+let memoryActualVsPredictedChart = null;
+let futurePredictionsChart = null;
+let advancedPredictionsChart = null;
+let sessionConnectionForecastChart = null;
+
+const serverId = '{{ server.id }}';
+
+// Utility function to copy text to clipboard
+function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).then(function() {
+        // Show a temporary success message
+        const button = event.target;
+        const originalText = button.innerHTML;
+        button.innerHTML = '<i class="fas fa-check me-1"></i>Copied!';
+        button.classList.remove('btn-outline-primary');
+        button.classList.add('btn-success');
+        
+        setTimeout(() => {
+            button.innerHTML = originalText;
+            button.classList.remove('btn-success');
+            button.classList.add('btn-outline-primary');
+        }, 2000);
+    }).catch(function(err) {
+        console.error('Could not copy text: ', err);
+        // Fallback for older browsers
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+    });
+}
+
+// Ensure functions are available globally
+window.loadPeakAnalysis = null;
+window.updatePeakAnalysis = null;
+
+// Peak Analysis Functions - Define early to ensure availability
+window.loadPeakAnalysis = function() {
+    console.log('🔍 Loading peak period analysis...');
+    
+    fetch(`/database/ml/${serverId}/peak-analysis/`)
+        .then(response => response.json())
+        .then(data => {
+            updatePeakAnalysis(data);
+        })
+        .catch(error => {
+            console.error('Error loading peak analysis:', error);
+            const container = document.getElementById('peak-analysis-container');
+            if (container) {
+                container.innerHTML = '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load peak analysis</div>';
+            }
+        });
+}
+
+window.updatePeakAnalysis = function(data) {
+    const container = document.getElementById('peak-analysis-container');
+    
+    if (!container) {
+        console.error('Peak analysis container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    if (!data.peak_analysis || data.peak_analysis.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-4">
+                <i class="fas fa-check-circle fa-3x text-success mb-3"></i>
+                <h6 class="text-muted">No Peak Periods Detected</h6>
+                <p class="text-muted">No significant resource usage peaks found in the last 24 hours</p>
+            </div>
+        `;
+        return;
+    }
+    
+    let html = `
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle me-2"></i>
+                    <strong>Analysis Period:</strong> ${data.analysis_period}<br>
+                    <strong>Peak Thresholds:</strong> CPU > ${data.thresholds.cpu_threshold}%, Memory > ${data.thresholds.memory_threshold}%
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="alert alert-warning">
+                    <i class="fas fa-chart-line me-2"></i>
+                    <strong>Total Peak Periods:</strong> ${data.total_peak_periods_found}<br>
+                    <strong>Analyzed:</strong> Top 5 peak periods
+                </div>
+            </div>
+        </div>
+    `;
+    
+    data.peak_analysis.forEach((peak, index) => {
+        const peakTime = new Date(peak.peak_time).toLocaleString();
+        const probability = peak.probability_analysis.overall_cause_probability;
+        const confidenceLevel = peak.probability_analysis.confidence_level;
+        
+        const confidenceClass = confidenceLevel === 'High' ? 'text-success' : 
+                               confidenceLevel === 'Medium' ? 'text-warning' : 'text-danger';
+        
+        html += `
+            <div class="card mb-3 border-left-${probability > 70 ? 'danger' : probability > 40 ? 'warning' : 'info'}" style="border-left-width: 4px;">
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4">
+                            <h6 class="card-title">
+                                <i class="fas fa-clock me-2"></i>Peak #${index + 1}
+                            </h6>
+                            <p class="text-muted mb-1">${peakTime}</p>
+                            <div class="mb-2">
+                                <span class="badge bg-danger me-1">CPU: ${peak.cpu_usage}%</span>
+                                <span class="badge bg-warning">Memory: ${peak.memory_usage}%</span>
+                            </div>
+                            <small class="text-muted">${peak.peak_types.join(', ')} peak detected</small>
+                        </div>
+                        <div class="col-md-8">
+                            <h6 class="card-title">
+                                <i class="fas fa-search me-2"></i>Most Likely Causal Query
+                            </h6>
+                            <div class="bg-light p-2 rounded mb-2">
+                                <code style="font-size: 0.9em;">${peak.max_time_query.query_text}</code>
+                            </div>
+                            ${peak.max_time_query.avg_duration_ms !== null && peak.max_time_query.avg_duration_ms !== undefined ? `
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <small class="text-muted">Duration:</small><br>
+                                    <strong>${peak.max_time_query.avg_duration_ms}ms</strong>
+                                </div>
+                                <div class="col-md-6">
+                                    <small class="text-muted">CPU Usage:</small><br>
+                                    <strong>${peak.max_time_query.total_cpu_ms}ms</strong>
+                                </div>
+                            </div>
+                            <div class="row mt-2">
+                                <div class="col-md-6">
+                                    <small class="text-muted">Executions:</small><br>
+                                    <strong>${peak.max_time_query.execution_count}</strong>
+                                </div>
+                                <div class="col-md-6">
+                                    <small class="text-muted">User:</small><br>
+                                    <strong>${peak.max_time_query.username || 'Unknown'}</strong>
+                                </div>
+                            </div>
+                            ` : `
+                            <div class="alert alert-info mb-2">
+                                <i class="fas fa-info-circle me-2"></i>
+                                <strong>No Query Data Available</strong><br>
+                                <small>This peak was caused by system-level activity or processes outside the monitoring window.</small>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <small class="text-muted">Activity Type:</small><br>
+                                    <strong>${peak.max_time_query.username}</strong>
+                                </div>
+                                <div class="col-md-6">
+                                    <small class="text-muted">Source:</small><br>
+                                    <strong>${peak.max_time_query.application_name}</strong>
+                                </div>
+                            </div>
+                            `}
+                        </div>
+                    </div>
+                    <hr>
+                    <div class="row">
+                        <div class="col-md-12">
+                            <h6 class="text-primary">
+                                <i class="fas fa-percentage me-2"></i>Causality Probability Analysis
+                            </h6>
+                            <div class="row">
+                                <div class="col-md-3">
+                                    <div class="text-center">
+                                        <div class="h5 ${probability > 70 ? 'text-danger' : probability > 40 ? 'text-warning' : 'text-info'}">
+                                            ${probability}%
+                                        </div>
+                                        <small class="text-muted">Overall Probability</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="text-center">
+                                        <div class="h6 text-warning">${peak.probability_analysis.cpu_cause_probability}%</div>
+                                        <small class="text-muted">CPU Cause</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="text-center">
+                                        <div class="h6 text-info">${peak.probability_analysis.memory_cause_probability}%</div>
+                                        <small class="text-muted">Memory Cause</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="text-center">
+                                        <div class="h6 ${confidenceClass}">${confidenceLevel}</div>
+                                        <small class="text-muted">Confidence</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+    
+    container.innerHTML = html;
+}
+
+// Verify function availability
+console.log('🔍 Peak analysis functions loaded:', typeof window.loadPeakAnalysis, typeof window.updatePeakAnalysis);
+console.log('🔍 Function details:', {
+    loadPeakAnalysis: window.loadPeakAnalysis,
+    updatePeakAnalysis: window.updatePeakAnalysis,
+    serverId: serverId
+});
+
+    // Page initialization
+    document.addEventListener('DOMContentLoaded', function() {
+        console.log('🧠 Initializing Production ML Analysis Dashboard...');
+        
+        // Display current timezone and time
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        console.log('🌍 Current timezone:', timezone);
+        console.log('🕒 Current time:', new Date().toLocaleString());
+        console.log('📅 Current date:', new Date().toLocaleDateString());
+        
+        // Add event listener for peak analysis refresh button
+        const refreshButton = document.getElementById('refresh-peak-analysis');
+        if (refreshButton) {
+            refreshButton.addEventListener('click', function() {
+                console.log('🔄 Peak analysis refresh button clicked');
+                if (typeof window.loadPeakAnalysis === 'function') {
+                    window.loadPeakAnalysis();
+                } else {
+                    console.error('loadPeakAnalysis function not available');
+                    // Fallback: try to load peak analysis directly
+                    fetch(`/database/ml/${serverId}/peak-analysis/`)
+                        .then(response => response.json())
+                        .then(data => {
+                            if (typeof window.updatePeakAnalysis === 'function') {
+                                window.updatePeakAnalysis(data);
+                            } else {
+                                console.error('updatePeakAnalysis function not available');
+                            }
+                        })
+                        .catch(error => {
+                            console.error('Error loading peak analysis:', error);
+                        });
+                }
+            });
+        }
+        
+        // Load all analysis components
+        setTimeout(() => {
+            loadModelValidation();
+            loadActualVsPredicted();
+            loadFuturePredictions();
+            loadForecastSummary(); // Add this new function call
+            loadDatabasePerformanceML(); // Add Database Performance ML section
+            if (typeof window.loadPeakAnalysis === 'function') {
+                window.loadPeakAnalysis();
+            } else {
+                console.error('loadPeakAnalysis function not available during initialization');
+                // Fallback: try to load peak analysis directly
+                fetch(`/database/ml/${serverId}/peak-analysis/`)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (typeof window.updatePeakAnalysis === 'function') {
+                            window.updatePeakAnalysis(data);
+                        } else {
+                            console.error('updatePeakAnalysis function not available during initialization');
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error loading peak analysis during initialization:', error);
+                    });
+            }
+            loadModelPerformance();
+            loadAdvancedPredictions();
+            loadMLInsights();
+        }, 500);
+    });
+
+// Model Validation Loading
+function loadModelValidation() {
+    console.log('🔄 Loading model validation...');
+    fetch(`/database/ml/${serverId}/model-validation/?t=${Date.now()}`)
+        .then(response => {
+            console.log('📡 Model validation response status:', response.status);
+            return response.json();
+        })
+        .then(data => {
+            console.log('📊 Model validation data received:', data);
+            updateModelValidation(data);
+        })
+        .catch(error => {
+            console.error('❌ Error loading model validation:', error);
+            document.getElementById('model-validation-container').innerHTML = 
+                '<div class="alert alert-warning">Unable to load validation metrics</div>';
+        });
+}
+
+function updateModelValidation(data) {
+    const container = document.getElementById('model-validation-container');
+    
+    console.log('🔍 Model Validation Data:', data);
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    // Debug: Show raw data if no comparisons found
+    const cpuComparisons = data.cpu?.comparisons_made || 0;
+    const memoryComparisons = data.memory?.comparisons_made || 0;
+    const connectionsComparisons = data.connections?.comparisons_made || 0;
+    
+    console.log('🔍 Comparison counts:', { cpuComparisons, memoryComparisons, connectionsComparisons });
+    
+    if (cpuComparisons === 0 && memoryComparisons === 0 && connectionsComparisons === 0) {
+        container.innerHTML = `
+            <div class="alert alert-info">
+                <h6>Debug: Raw Validation Data</h6>
+                <pre>${JSON.stringify(data, null, 2)}</pre>
+            </div>
+        `;
+        return;
+    }
+
+    const overall = data.overall || {};
+    const accuracyClass = overall.status === 'excellent' ? 'accuracy-excellent' :
+                         overall.status === 'good' ? 'accuracy-good' :
+                         overall.status === 'fair' ? 'accuracy-fair' : 'accuracy-poor';
+
+    let html = `
+        <div class="row">
+            <div class="col-md-4">
+                <div class="prediction-accuracy">
+                    <div>
+                        <h6 class="mb-1">Overall Model Accuracy</h6>
+                        <div class="accuracy-score ${accuracyClass}">
+                            ${(overall.accuracy * 100).toFixed(1)}%
+                        </div>
+                    </div>
+                    <div class="text-end">
+                        <small class="text-muted">${overall.status || 'Unknown'}</small>
+                        <br><small>${overall.data_points || 0} data points</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-8">
+                <div class="row">
+    `;
+
+    // Individual model accuracies
+    ['cpu', 'memory', 'connections'].forEach(metric => {
+        const metricData = data[metric] || {};
+        const accuracy = (metricData.accuracy * 100).toFixed(1);
+        const status = metricData.status || 'unknown';
+        const statusClass = status === 'good' ? 'text-success' : 
+                           status === 'fair' ? 'text-warning' : 'text-danger';
+
+        html += `
+            <div class="col-md-4">
+                <div class="text-center p-3 border rounded">
+                    <h6 class="text-uppercase">${metric}</h6>
+                    <div class="h4 ${statusClass}">${accuracy}%</div>
+                    <small class="text-muted">${metricData.comparisons_made || 0} comparisons</small>
+                </div>
+            </div>
+        `;
+    });
+
+    html += `
+                </div>
+            </div>
+        </div>
+    `;
+
+    container.innerHTML = html;
+}
+
+// Actual vs Predicted Loading
+function loadActualVsPredicted() {
+    fetch(`/database/ml/${serverId}/actual-vs-predicted/`)
+        .then(response => response.json())
+        .then(data => {
+            updateCpuActualVsPredictedChart(data);
+            updateMemoryActualVsPredictedChart(data);
+            updateCpuSummary(data);
+            updateMemorySummary(data);
+        })
+        .catch(error => {
+            console.error('Error loading actual vs predicted data:', error);
+        });
+}
+
+function updateCpuActualVsPredictedChart(data) {
+    const ctx = document.getElementById('cpuActualVsPredictedChart').getContext('2d');
+    
+    if (cpuActualVsPredictedChart) {
+        cpuActualVsPredictedChart.destroy();
+    }
+
+    if (data.error) {
+        document.querySelector('#cpuActualVsPredictedChart').parentElement.innerHTML = 
+            `<div class="alert alert-info">${data.error}</div>`;
+        return;
+    }
+
+    // Debug logging
+    console.log('📊 CPU Chart Data:', {
+        timestamps: data.timestamps ? data.timestamps.length : 0,
+        actual_cpu: data.actual_cpu ? data.actual_cpu.length : 0,
+        predicted_cpu: data.predicted_cpu ? data.predicted_cpu.length : 0,
+        future_timestamps: data.future_timestamps ? data.future_timestamps.length : 0,
+        future_cpu: data.future_cpu ? data.future_cpu.length : 0
+    });
+
+    const timestamps = data.timestamps ? data.timestamps.map(ts => {
+        // Parse timestamp and convert to local timezone (IST)
+        const date = new Date(ts);
+        return date;
+    }) : [];
+
+    // Combine actual and future timestamps
+    const futureTimestamps = data.future_timestamps ? data.future_timestamps.map(ts => {
+        const date = new Date(ts);
+        return date;
+    }) : [];
+    const allTimestamps = [...timestamps, ...futureTimestamps];
+
+    // Check if we have enough data points
+    if (timestamps.length < 2) {
+        console.warn('⚠️ Insufficient data points for CPU chart:', timestamps.length);
+        document.querySelector('#cpuActualVsPredictedChart').parentElement.innerHTML = 
+            `<div class="alert alert-warning">Insufficient data points for chart (${timestamps.length} points). Need at least 2 data points.</div>`;
+        return;
+    }
+
+    console.log('✅ Creating CPU chart with', timestamps.length, 'historical points and', futureTimestamps.length, 'future points');
+
+    cpuActualVsPredictedChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: allTimestamps,
+            datasets: [
+                {
+                    label: 'Actual CPU %',
+                    data: [...(data.actual_cpu || []), ...Array(futureTimestamps.length).fill(null)],
+                    borderColor: '#28a745',
+                    backgroundColor: 'rgba(40, 167, 69, 0.1)',
+                    lineTension: 0.4,
+                    pointRadius: 3,
+                    fill: false,
+                    borderWidth: 3,
+                    order: 1  // Lower order = drawn last (in front)
+                },
+                {
+                    label: 'Predicted CPU %',
+                    data: [...(data.predicted_cpu || []), ...Array(futureTimestamps.length).fill(null)],
+                    borderColor: '#007bff',
+                    backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                    borderDash: [8, 4],
+                    lineTension: 0.4,
+                    pointRadius: 2,
+                    fill: false,
+                    borderWidth: 3,
+                    order: 2  // Higher order = drawn first (behind)
+                },
+                {
+                    label: 'Future CPU Prediction %',
+                    data: [...Array(timestamps.length).fill(null), ...(data.future_cpu || [])],
+                    borderColor: '#ff6b35',
+                    backgroundColor: 'rgba(255, 107, 53, 0.1)',
+                    borderDash: [5, 5],
+                    lineTension: 0.4,
+                    pointRadius: 2,
+                    fill: false,
+                    borderWidth: 2,
+                    order: 3
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            title: {
+                display: true,
+                text: 'CPU Performance: Actual vs Predicted with Future Forecast',
+                fontSize: 16,
+                fontStyle: 'bold'
+            },
+            legend: {
+                position: 'top'
+            },
+            scales: {
+                xAxes: [{
+                    type: 'time',
+                    time: {
+                        unit: 'hour',
+                        displayFormats: {
+                            hour: 'HH:mm',
+                            day: 'MMM DD'
+                        },
+                        tooltipFormat: 'MMM DD, HH:mm'
+                    },
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'Time'
+                    },
+                    ticks: {
+                        source: 'auto',
+                        maxTicksLimit: 12
+                    }
+                }],
+                yAxes: [{
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'CPU Usage (%)'
+                    },
+                    ticks: {
+                        min: 0,
+                        max: 100,
+                        stepSize: 20
+                    }
+                }]
+            },
+            hover: {
+                intersect: false,
+                mode: 'index'
+            },
+            tooltips: {
+                intersect: false,
+                mode: 'index',
+                callbacks: {
+                    title: function(tooltipItems, data) {
+                        const date = new Date(tooltipItems[0].xLabel);
+                        return date.toLocaleString();
+                    }
+                }
+            },
+            elements: {
+                line: {
+                    tension: 0.4
+                },
+                point: {
+                    radius: 3,
+                    hoverRadius: 5
+                }
+            },
+            animation: {
+                duration: 1000
+            }
+        }
+    });
+}
+
+function updateMemoryActualVsPredictedChart(data) {
+    const ctx = document.getElementById('memoryActualVsPredictedChart').getContext('2d');
+    
+    if (memoryActualVsPredictedChart) {
+        memoryActualVsPredictedChart.destroy();
+    }
+
+    if (data.error) {
+        document.querySelector('#memoryActualVsPredictedChart').parentElement.innerHTML = 
+            `<div class="alert alert-info">${data.error}</div>`;
+        return;
+    }
+
+    const timestamps = data.timestamps ? data.timestamps.map(ts => {
+        // Parse timestamp and convert to local timezone (IST)
+        const date = new Date(ts);
+        return date;
+    }) : [];
+
+    // Combine actual and future timestamps
+    const futureTimestamps = data.future_timestamps ? data.future_timestamps.map(ts => {
+        const date = new Date(ts);
+        return date;
+    }) : [];
+    const allTimestamps = [...timestamps, ...futureTimestamps];
+
+    memoryActualVsPredictedChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: allTimestamps,
+            datasets: [
+                {
+                    label: 'Actual Memory %',
+                    data: [...(data.actual_memory || []), ...Array(futureTimestamps.length).fill(null)],
+                    borderColor: '#fd7e14',
+                    backgroundColor: 'rgba(253, 126, 20, 0.1)',
+                    lineTension: 0.4,
+                    pointRadius: 3,
+                    fill: false,
+                    borderWidth: 3,
+                    order: 1  // Lower order = drawn last (in front)
+                },
+                {
+                    label: 'Predicted Memory %',
+                    data: [...(data.predicted_memory || []), ...Array(futureTimestamps.length).fill(null)],
+                    borderColor: '#6f42c1',
+                    backgroundColor: 'rgba(111, 66, 193, 0.1)',
+                    borderDash: [8, 4],
+                    lineTension: 0.4,
+                    pointRadius: 2,
+                    fill: false,
+                    borderWidth: 3,
+                    order: 2  // Higher order = drawn first (behind)
+                },
+                {
+                    label: 'Future Memory Prediction %',
+                    data: [...Array(timestamps.length).fill(null), ...(data.future_memory || [])],
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    borderDash: [5, 5],
+                    lineTension: 0.4,
+                    pointRadius: 2,
+                    fill: false,
+                    borderWidth: 2,
+                    order: 3
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            title: {
+                display: true,
+                text: 'Memory Performance: Actual vs Predicted with Future Forecast',
+                fontSize: 16,
+                fontStyle: 'bold'
+            },
+            legend: {
+                position: 'top'
+            },
+            scales: {
+                xAxes: [{
+                    type: 'time',
+                    time: {
+                        unit: 'hour',
+                        displayFormats: {
+                            hour: 'HH:mm',
+                            day: 'MMM DD'
+                        },
+                        tooltipFormat: 'MMM DD, HH:mm'
+                    },
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'Time'
+                    },
+                    ticks: {
+                        source: 'auto',
+                        maxTicksLimit: 12
+                    }
+                }],
+                yAxes: [{
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'Memory Usage (%)'
+                    },
+                    ticks: {
+                        min: 0,
+                        max: 100,
+                        stepSize: 20
+                    }
+                }]
+            },
+            hover: {
+                intersect: false,
+                mode: 'index'
+            },
+            tooltips: {
+                intersect: false,
+                mode: 'index',
+                callbacks: {
+                    title: function(tooltipItems, data) {
+                        const date = new Date(tooltipItems[0].xLabel);
+                        return date.toLocaleString();
+                    }
+                }
+            },
+            elements: {
+                line: {
+                    tension: 0.4
+                },
+                point: {
+                    radius: 3,
+                    hoverRadius: 5
+                }
+            },
+            animation: {
+                duration: 1000
+            }
+        }
+    });
+}
+
+function updateCpuSummary(data) {
+    const container = document.getElementById('cpu-comparison-summary');
+    
+    if (!data || !data.actual_cpu || data.actual_cpu.length === 0) {
+        container.innerHTML = '<div class="alert alert-warning">No CPU data available</div>';
+        return;
+    }
+
+    // Calculate simple performance metrics
+    const actualCpu = data.actual_cpu;
+    const predictedCpu = data.predicted_cpu || actualCpu;
+    
+    const avgActual = actualCpu.reduce((a, b) => a + b, 0) / actualCpu.length;
+    const maxActual = Math.max(...actualCpu);
+    const minActual = Math.min(...actualCpu);
+    
+    const avgPredicted = predictedCpu.reduce((a, b) => a + b, 0) / predictedCpu.length;
+    
+    // Calculate trend
+    const recentTrend = actualCpu.slice(-5).reduce((a, b) => a + b, 0) / 5;
+    const earlierTrend = actualCpu.slice(0, 5).reduce((a, b) => a + b, 0) / 5;
+    const trend = recentTrend > earlierTrend ? 'increasing' : recentTrend < earlierTrend ? 'decreasing' : 'stable';
+    
+    let html = `
+        <div class="text-center">
+            <div class="h5 text-primary">${avgActual.toFixed(1)}%</div>
+            <small class="text-muted">Average CPU Usage</small>
+            <hr class="my-2">
+            <div class="row text-center">
+                <div class="col-6">
+                    <small class="text-success">${minActual.toFixed(1)}%</small><br>
+                    <small class="text-muted">Min</small>
+                </div>
+                <div class="col-6">
+                    <small class="text-danger">${maxActual.toFixed(1)}%</small><br>
+                    <small class="text-muted">Max</small>
+                </div>
+            </div>
+            <hr class="my-2">
+            <small class="text-${trend === 'increasing' ? 'danger' : trend === 'decreasing' ? 'success' : 'info'}">
+                <i class="fas fa-arrow-${trend === 'increasing' ? 'up' : trend === 'decreasing' ? 'down' : 'right'} me-1"></i>
+                ${trend} trend
+            </small>
+        </div>
+    `;
+
+    container.innerHTML = html;
+}
+
+function updateMemorySummary(data) {
+    const container = document.getElementById('memory-comparison-summary');
+    
+    if (!data || !data.actual_memory || data.actual_memory.length === 0) {
+        container.innerHTML = '<div class="alert alert-warning">No memory data available</div>';
+        return;
+    }
+
+    // Calculate simple performance metrics
+    const actualMemory = data.actual_memory;
+    const predictedMemory = data.predicted_memory || actualMemory;
+    
+    const avgActual = actualMemory.reduce((a, b) => a + b, 0) / actualMemory.length;
+    const maxActual = Math.max(...actualMemory);
+    const minActual = Math.min(...actualMemory);
+    
+    const avgPredicted = predictedMemory.reduce((a, b) => a + b, 0) / predictedMemory.length;
+    
+    // Calculate trend
+    const recentTrend = actualMemory.slice(-5).reduce((a, b) => a + b, 0) / 5;
+    const earlierTrend = actualMemory.slice(0, 5).reduce((a, b) => a + b, 0) / 5;
+    const trend = recentTrend > earlierTrend ? 'increasing' : recentTrend < earlierTrend ? 'decreasing' : 'stable';
+    
+    let html = `
+        <div class="text-center">
+            <div class="h5 text-primary">${avgActual.toFixed(1)}%</div>
+            <small class="text-muted">Average Memory Usage</small>
+            <hr class="my-2">
+            <div class="row text-center">
+                <div class="col-6">
+                    <small class="text-success">${minActual.toFixed(1)}%</small><br>
+                    <small class="text-muted">Min</small>
+                </div>
+                <div class="col-6">
+                    <small class="text-danger">${maxActual.toFixed(1)}%</small><br>
+                    <small class="text-muted">Max</small>
+                </div>
+            </div>
+            <hr class="my-2">
+            <small class="text-${trend === 'increasing' ? 'danger' : trend === 'decreasing' ? 'success' : 'info'}">
+                <i class="fas fa-arrow-${trend === 'increasing' ? 'up' : trend === 'decreasing' ? 'down' : 'right'} me-1"></i>
+                ${trend} trend
+            </small>
+        </div>
+    `;
+
+    container.innerHTML = html;
+}
+
+// Future Predictions Loading
+function loadFuturePredictions() {
+    fetch(`/database/ml/${serverId}/future-predictions/`)
+        .then(response => response.json())
+        .then(data => {
+            updateFuturePredictionsChart(data);
+            updateCriticalAlerts(data.critical_alerts);
+            updatePredictionConfidence(data.model_confidence);
+        })
+        .catch(error => {
+            console.error('Error loading future predictions:', error);
+        });
+}
+
+function updateFuturePredictionsChart(data) {
+    const canvas = document.getElementById('futurePredictionsChart');
+    if (!canvas) {
+        console.log('Future predictions chart canvas not found');
+        return;
+    }
+    
+    const ctx = canvas.getContext('2d');
+    
+    if (futurePredictionsChart) {
+        futurePredictionsChart.destroy();
+    }
+
+    if (data.error) {
+        ctx.canvas.parentElement.innerHTML = `<div class="alert alert-info">${data.error}</div>`;
+        return;
+    }
+
+    // Check if we have the new hourly predictions structure
+    if (data.predictions && Object.keys(data.predictions).length > 0) {
+        const datasets = [];
+        const timestamps = [];
+        
+        // Process each metric with hourly predictions
+        Object.keys(data.predictions).forEach((metricKey, index) => {
+            const metric = data.predictions[metricKey];
+            
+            if (metric.hourly_predictions && metric.hourly_predictions.length > 0) {
+                // Get timestamps from the first metric (they should be the same for all)
+                if (timestamps.length === 0) {
+                    timestamps.push(...metric.hourly_predictions.map(p => {
+                    // Parse datetime and ensure proper timezone handling
+                    const date = new Date(p.datetime);
+                    return date;
+                }));
+                }
+                
+                // Define colors for different metrics
+                const colors = {
+                    'cpu_usage_percent': { border: '#e74c3c', background: 'rgba(231, 76, 60, 0.1)' },
+                    'memory_usage_mb': { border: '#3498db', background: 'rgba(52, 152, 219, 0.1)' },
+                    'user_connections': { border: '#27ae60', background: 'rgba(39, 174, 96, 0.1)' }
+                };
+                
+                const color = colors[metricKey] || { border: '#9b59b6', background: 'rgba(155, 89, 182, 0.1)' };
+                
+                datasets.push({
+                    label: metric.metric_name,
+                    data: metric.hourly_predictions.map(p => ({
+                        x: new Date(p.datetime),
+                        y: p.predicted_value
+                    })),
+                    borderColor: color.border,
+                    backgroundColor: color.background,
+                    fill: false,
+                    lineTension: 0.4,
+                    pointRadius: 2,
+                    pointHoverRadius: 4
+                });
+            }
+        });
+
+        // Separate datasets by metric type to prevent overlapping
+        const cpuDatasets = [];
+        const memoryDatasets = [];
+        const connectionDatasets = [];
+        
+        datasets.forEach((dataset, index) => {
+            // Assign yAxisID and separate by metric type
+            if (dataset.label.includes('CPU') || dataset.label.includes('Cpu')) {
+                dataset.yAxisID = 'y-axis-percent';
+                cpuDatasets.push(dataset);
+            } else if (dataset.label.includes('Memory') || dataset.label.includes('memory')) {
+                dataset.yAxisID = 'y-axis-memory';
+                memoryDatasets.push(dataset);
+            } else if (dataset.label.includes('Connection') || dataset.label.includes('connection')) {
+                // Scale connections to percentage for better visibility (normalize to 0-100)
+                const maxConnections = Math.max(...dataset.data.map(d => d.y));
+                dataset.data = dataset.data.map(d => ({
+                    x: d.x,
+                    y: (d.y / maxConnections) * 100 // Normalize to 0-100
+                }));
+                dataset.yAxisID = 'y-axis-percent';
+                dataset.label = `${dataset.label} (Normalized %)`;
+                connectionDatasets.push(dataset);
+            }
+        });
+        
+        // Use only CPU and Memory/Connection datasets to avoid too much clutter
+        const finalDatasets = [...cpuDatasets, ...memoryDatasets, ...connectionDatasets];
+
+        // Create the chart with hourly data and multiple Y-axes
+        futurePredictionsChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                datasets: finalDatasets
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: {
+                    padding: {
+                        left: 20,
+                        right: 60,
+                        top: 20,
+                        bottom: 20
+                    }
+                },
+                title: {
+                    display: true,
+                    text: `Hourly Performance Predictions (${data.prediction_period || '7 days'})`,
+                    fontSize: 16,
+                    fontStyle: 'bold',
+                    fontColor: 'white'
+                },
+                legend: {
+                    position: 'top',
+                    labels: {
+                        fontColor: 'white',
+                        usePointStyle: true,
+                        padding: 20
+                    }
+                },
+                scales: {
+                    xAxes: [{
+                        type: 'time',
+                        time: {
+                            unit: 'hour',
+                            stepSize: 6, // Show every 6 hours to reduce clutter
+                            displayFormats: {
+                                hour: 'MMM DD HH:mm'
+                            },
+                            tooltipFormat: 'MMM DD, YYYY HH:mm'
+                        },
+                        scaleLabel: {
+                            display: true,
+                            labelString: 'Date & Time',
+                            fontColor: 'white'
+                        },
+                        ticks: { 
+                            fontColor: 'white',
+                            maxRotation: 45
+                        },
+                        gridLines: { color: 'rgba(255,255,255,0.2)' }
+                    }],
+                    yAxes: [{
+                        id: 'y-axis-percent',
+                        type: 'linear',
+                        position: 'left',
+                        scaleLabel: {
+                            display: true,
+                            labelString: 'CPU Usage (%)',
+                            fontColor: '#e74c3c'
+                        },
+                        ticks: { 
+                            fontColor: '#e74c3c',
+                            beginAtZero: true,
+                            max: 100
+                        },
+                        gridLines: { 
+                            color: 'rgba(231, 76, 60, 0.2)',
+                            drawOnChartArea: true
+                        }
+                    }, {
+                        id: 'y-axis-memory',
+                        type: 'linear',
+                        position: 'right',
+                        scaleLabel: {
+                            display: true,
+                            labelString: 'Memory Usage (MB)',
+                            fontColor: '#3498db'
+                        },
+                        ticks: { 
+                            fontColor: '#3498db',
+                            beginAtZero: true
+                        },
+                        gridLines: { 
+                            color: 'rgba(52, 152, 219, 0.2)',
+                            drawOnChartArea: false
+                        }
+                    }]
+                },
+                hover: {
+                    intersect: false,
+                    mode: 'index'
+                },
+                tooltips: {
+                    intersect: false,
+                    mode: 'index',
+                    callbacks: {
+                        title: function(tooltipItems, data) {
+                            if (tooltipItems.length > 0) {
+                                const date = new Date(tooltipItems[0].xLabel);
+                                return date.toLocaleDateString('en-US', {
+                                    weekday: 'long',
+                                    year: 'numeric',
+                                    month: 'long',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                });
+                            }
+                            return '';
+                        },
+                        label: function(tooltipItem, data) {
+                            const dataset = data.datasets[tooltipItem.datasetIndex];
+                            let value = tooltipItem.yLabel.toFixed(2);
+                            let unit = '';
+                            
+                            // Add appropriate units based on metric type
+                            if (dataset.label.includes('CPU') || dataset.label.includes('Cpu')) {
+                                unit = '%';
+                            } else if (dataset.label.includes('Memory') || dataset.label.includes('memory')) {
+                                unit = ' MB';
+                            } else if (dataset.label.includes('Connection')) {
+                                unit = ' (normalized)';
+                            }
+                            
+                            return `${dataset.label}: ${value}${unit}`;
+                        }
+                    }
+                }
+            }
+        });
+        
+        // Add summary information below the chart
+        displayPredictionSummary(data);
+        
+    } else {
+        // Fallback to sample data if no predictions available
+        const now = new Date();
+        const timestamps = [];
+        const cpuPredictions = [];
+        const memoryPredictions = [];
+        
+        for (let i = 0; i < 168; i++) { // 168 hours = 7 days
+            timestamps.push(new Date(now.getTime() + i * 60 * 60 * 1000));
+            cpuPredictions.push(Math.random() * 50 + 30);
+            memoryPredictions.push(Math.random() * 40 + 40);
+        }
+
+        futurePredictionsChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: timestamps,
+                datasets: [
+                    {
+                        label: 'CPU Prediction %',
+                        data: cpuPredictions,
+                        borderColor: '#e74c3c',
+                        backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                        fill: false,
+                        lineTension: 0.4
+                    },
+                    {
+                        label: 'Memory Prediction %',
+                        data: memoryPredictions,
+                        borderColor: '#3498db',
+                        backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                        fill: false,
+                        lineTension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                title: {
+                    display: true,
+                    text: 'Sample Hourly Predictions (No Data Available)',
+                    fontSize: 16,
+                    fontStyle: 'bold',
+                    fontColor: 'white'
+                },
+                legend: {
+                    position: 'top',
+                    labels: {
+                        fontColor: 'white'
+                    }
+                },
+                scales: {
+                    xAxes: [{
+                        type: 'time',
+                        time: {
+                            unit: 'hour',
+                            stepSize: 6,
+                            displayFormats: {
+                                hour: 'MMM DD HH:mm'
+                            }
+                        },
+                        scaleLabel: {
+                            display: true,
+                            labelString: 'Date & Time',
+                            fontColor: 'white'
+                        },
+                        ticks: { fontColor: 'white' },
+                        gridLines: { color: 'rgba(255,255,255,0.2)' }
+                    }],
+                    yAxes: [{
+                        scaleLabel: {
+                            display: true,
+                            labelString: 'Percentage (%)',
+                            fontColor: 'white'
+                        },
+                        ticks: { 
+                            min: 0,
+                            max: 100,
+                            fontColor: 'white' 
+                        },
+                        gridLines: { color: 'rgba(255,255,255,0.2)' }
+                    }]
+                }
+            }
+        });
+    }
+}
+
+function displayPredictionSummary(data) {
+    // Create summary section below the chart if it doesn't exist
+    let summaryContainer = document.getElementById('prediction-summary');
+    if (!summaryContainer) {
+        summaryContainer = document.createElement('div');
+        summaryContainer.id = 'prediction-summary';
+        summaryContainer.className = 'mt-3';
+        const chartContainer = document.getElementById('futurePredictionsChart').parentElement;
+        chartContainer.appendChild(summaryContainer);
+    }
+    
+    let summaryHtml = '<div class="alert alert-info mt-2">';
+    summaryHtml += '<small><i class="fas fa-info-circle"></i> <strong>Chart Notes:</strong> ';
+    summaryHtml += 'CPU Usage and User Connections use the left axis (%), Memory Usage uses the right axis (MB). ';
+    summaryHtml += 'User Connections are normalized to percentage for better visibility.</small>';
+    summaryHtml += '</div>';
+    summaryHtml += '<div class="row mt-3">';
+    
+    // Display summary for each metric
+    Object.keys(data.predictions || {}).forEach((metricKey) => {
+        const metric = data.predictions[metricKey];
+        if (metric.prediction_summary) {
+            const summary = metric.prediction_summary;
+            const trend = summary.trend === 'increasing' ? '📈' : '📉';
+            const trendColor = summary.trend === 'increasing' ? 'text-warning' : 'text-success';
+            
+            summaryHtml += `
+                <div class="col-md-4 mb-3">
+                    <div class="card bg-dark border-secondary">
+                        <div class="card-body">
+                            <h6 class="card-title text-light">${metric.metric_name}</h6>
+                            <div class="mb-2">
+                                <small class="text-muted">Current:</small> 
+                                <span class="text-info">${metric.current_value}</span>
+                            </div>
+                            <div class="mb-2">
+                                <small class="text-muted">Range:</small> 
+                                <span class="text-light">${summary.min_predicted} - ${summary.max_predicted}</span>
+                            </div>
+                            <div class="mb-2">
+                                <small class="text-muted">Trend:</small> 
+                                <span class="${trendColor}">${trend} ${summary.change_percentage}%</span>
+                            </div>
+                            <div class="mb-1">
+                                <small class="text-muted">Peak:</small> 
+                                <span class="text-warning">${summary.peak_time}</span>
+                            </div>
+                            <div>
+                                <small class="text-muted">Low:</small> 
+                                <span class="text-success">${summary.low_time}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+    });
+    
+    summaryHtml += '</div>';
+    summaryContainer.innerHTML = summaryHtml;
+}
+
+function updateCriticalAlerts(alerts) {
+    const container = document.getElementById('critical-alerts');
+    
+    if (!container) {
+        console.log('Critical alerts container not found');
+        return;
+    }
+    
+    if (!alerts || alerts.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-3">
+                <i class="fas fa-check-circle fa-2x mb-2" style="color: rgba(255,255,255,0.7);"></i>
+                <div>No Critical Alerts Predicted</div>
+                <small style="color: rgba(255,255,255,0.7);">System performance looks stable</small>
+            </div>
+        `;
+        return;
+    }
+
+    let html = '';
+    alerts.forEach(alert => {
+        const alertClass = alert.severity === 'critical' ? '' : 'warning';
+        const icon = alert.severity === 'critical' ? 'fas fa-exclamation-triangle' : 'fas fa-exclamation-circle';
+        
+        html += `
+            <div class="alert-prediction ${alertClass}">
+                <div class="d-flex align-items-start">
+                    <i class="${icon} me-2 mt-1"></i>
+                    <div>
+                        <h6 class="mb-1">${alert.type}</h6>
+                        <p class="mb-1">${alert.description}</p>
+                        <small>Predicted: ${new Date(alert.predicted_time).toLocaleDateString()}</small>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+
+    container.innerHTML = html;
+}
+
+function updatePredictionConfidence(confidence) {
+    const container = document.getElementById('prediction-confidence');
+    
+    if (!container) {
+        console.log('Prediction confidence container not found');
+        return;
+    }
+    
+    let confidenceClass, confidenceText;
+    if (typeof confidence === 'number') {
+        if (confidence > 80) {
+            confidenceClass = 'confidence-high';
+            confidenceText = `High (${confidence.toFixed(1)}%)`;
+        } else if (confidence > 60) {
+            confidenceClass = 'confidence-medium';
+            confidenceText = `Medium (${confidence.toFixed(1)}%)`;
+        } else {
+            confidenceClass = 'confidence-low';
+            confidenceText = `Low (${confidence.toFixed(1)}%)`;
+        }
+    } else {
+        confidenceClass = 'confidence-medium';
+        confidenceText = typeof confidence === 'string' ? confidence : 'Medium';
+    }
+
+    container.innerHTML = `<span class="confidence-indicator ${confidenceClass}">${confidenceText}</span>`;
+}
+
+// Model Performance Loading
+function loadModelPerformance() {
+    fetch(`/database/ml/${serverId}/model-performance/`)
+        .then(response => response.json())
+        .then(data => {
+            updateModelPerformanceGrid(data);
+            updateTrainingStatus(data);
+            updateMLRecommendations(data);
+            
+            // Ensure the Model Performance Dashboard is visible
+            setTimeout(() => {
+                const modelSection = document.getElementById('model-performance-grid');
+                if (modelSection) {
+                    modelSection.scrollIntoView({ 
+                        behavior: 'smooth', 
+                        block: 'start' 
+                    });
+                }
+            }, 1000);
+        })
+        .catch(error => {
+            console.error('Error loading model performance:', error);
+        });
+}
+
+function updateModelPerformanceGrid(data) {
+    const container = document.getElementById('model-performance-grid');
+    
+    if (!container) {
+        console.log('Model performance grid container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+
+    // Sample model data if none provided
+    const models = data.models || {
+        'cpu_predictor': {
+            status: 'healthy',
+            accuracy_score: 0.85,
+            model_type: 'Random Forest',
+            training_samples: 5000,
+            last_trained: new Date().toISOString()
+        },
+        'memory_predictor': {
+            status: 'healthy',
+            accuracy_score: 0.78,
+            model_type: 'XGBoost',
+            training_samples: 4800,
+            last_trained: new Date().toISOString()
+        },
+        'anomaly_detector': {
+            status: 'needs_attention',
+            accuracy_score: 0.65,
+            model_type: 'Isolation Forest',
+            training_samples: 3200,
+            last_trained: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString()
+        }
+    };
+    
+    let html = '';
+
+    Object.entries(models).forEach(([modelName, modelData]) => {
+        const statusClass = modelData.status === 'healthy' ? 'model-healthy' : 
+                           modelData.status === 'needs_attention' ? 'model-warning' : 'model-error';
+        
+        const accuracyPercent = (modelData.accuracy_score * 100).toFixed(1);
+        const accuracyClass = modelData.accuracy_score > 0.8 ? 'text-success' :
+                             modelData.accuracy_score > 0.6 ? 'text-warning' : 'text-danger';
+
+        html += `
+            <div class="model-status-card ${statusClass}">
+                <h6 class="text-uppercase">${modelName.replace(/_/g, ' ')}</h6>
+                <div class="row">
+                    <div class="col-6">
+                        <div class="mb-2">
+                            <small class="text-muted">Accuracy</small>
+                            <div class="h5 ${accuracyClass} mb-0">${accuracyPercent}%</div>
+                        </div>
+                        <div class="mb-2">
+                            <small class="text-muted">Model Type</small>
+                            <div>${modelData.model_type}</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="mb-2">
+                            <small class="text-muted">Training Samples</small>
+                            <div>${modelData.training_samples.toLocaleString()}</div>
+                        </div>
+                        <div class="mb-2">
+                            <small class="text-muted">Last Trained</small>
+                            <div>${formatLastTrained(modelData.last_trained)}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <span class="badge ${modelData.status === 'healthy' ? 'bg-success' : 'bg-warning'} text-uppercase">
+                        ${modelData.status.replace('_', ' ')}
+                    </span>
+                </div>
+            </div>
+        `;
+    });
+
+    container.innerHTML = html;
+}
+
+function updateTrainingStatus(data) {
+    const container = document.getElementById('training-status');
+    
+    if (!container) {
+        console.log('Training status container not found');
+        return;
+    }
+    
+    const overallHealth = data.overall_health || 'good';
+    
+    let statusIcon, statusText, statusClass;
+    switch(overallHealth) {
+        case 'excellent':
+            statusIcon = 'fas fa-check-circle';
+            statusText = 'Models are performing excellently';
+            statusClass = 'text-success';
+            break;
+        case 'good':
+            statusIcon = 'fas fa-thumbs-up';
+            statusText = 'Models are performing well';
+            statusClass = 'text-primary';
+            break;
+        case 'fair':
+            statusIcon = 'fas fa-exclamation-triangle';
+            statusText = 'Models need some attention';
+            statusClass = 'text-warning';
+            break;
+        default:
+            statusIcon = 'fas fa-times-circle';
+            statusText = 'Models need retraining';
+            statusClass = 'text-danger';
+    }
+
+    container.innerHTML = `
+        <div class="text-center py-3">
+            <i class="${statusIcon} fa-2x mb-2 ${statusClass}"></i>
+            <div class="${statusClass}">${statusText}</div>
+        </div>
+    `;
+}
+
+function updateMLRecommendations(data) {
+    const container = document.getElementById('ml-recommendations');
+    
+    if (!container) {
+        console.log('ML recommendations container not found');
+        return;
+    }
+    
+    // Defensive: ensure recommendations is always an array
+    const recommendations = Array.isArray(data.recommendations) ? data.recommendations : [];
+    if (recommendations.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-3">
+                <i class="fas fa-check-circle text-success fa-2x mb-2"></i>
+                <div class="text-success">No Recommendations</div>
+                <small class="text-muted">All models are performing well</small>
+            </div>
+        `;
+        return;
+    }
+    let html = '';
+    recommendations.forEach(rec => {
+        const priorityClass = rec.priority === 'high' ? 'border-danger' : 
+                             rec.priority === 'medium' ? 'border-warning' : 'border-info';
+        const priorityIcon = rec.priority === 'high' ? 'fas fa-exclamation-triangle text-danger' :
+                            rec.priority === 'medium' ? 'fas fa-exclamation-circle text-warning' : 
+                            'fas fa-info-circle text-info';
+        
+        html += `
+            <div class="border ${priorityClass} border-2 rounded p-3 mb-3">
+                <div class="d-flex align-items-start">
+                    <i class="${priorityIcon} me-2 mt-1"></i>
+                    <div class="flex-grow-1">
+                        <h6 class="mb-1">${rec.title}</h6>
+                        <p class="mb-2 small">${rec.description}</p>
+                        <div class="bg-light p-2 rounded">
+                            <small class="text-muted">
+                                <strong>Action:</strong> ${rec.action}
+                            </small>
+                        </div>
+                        <span class="badge bg-${rec.priority === 'high' ? 'danger' : rec.priority === 'medium' ? 'warning' : 'info'} mt-2">
+                            ${rec.priority.toUpperCase()} PRIORITY
+                        </span>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+    
+    container.innerHTML = html;
+}
+
+// Utility Functions
+function formatLastTrained(dateString) {
+    if (!dateString || dateString === 'Unknown') return 'Unknown';
+    
+    try {
+        const date = new Date(dateString);
+        const now = new Date();
+        const diffTime = Math.abs(now - date);
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        
+        if (diffDays === 1) return 'Yesterday';
+        if (diffDays < 7) return `${diffDays} days ago`;
+        if (diffDays < 30) return `${Math.ceil(diffDays/7)} weeks ago`;
+        return date.toLocaleDateString();
+    } catch {
+        return 'Unknown';
+    }
+}
+
+function refreshAllAnalysis() {
+    console.log('🔄 Refreshing all ML analysis...');
+    
+    // Show loading indicators
+    document.getElementById('model-validation-container').innerHTML = 
+        '<div class="text-center py-4"><div class="loading-spinner me-2"></div>Refreshing validation metrics...</div>';
+    
+    // Reload all components
+    setTimeout(() => {
+        loadModelValidation();
+        loadActualVsPredicted();
+        loadFuturePredictions();
+        loadModelPerformance();
+    }, 500);
+}
+
+function trainModels() {
+    console.log('🎓 Starting model training...');
+    
+    // Show training in progress
+    const button = event.target;
+    const originalText = button.innerHTML;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Training...';
+    button.disabled = true;
+    
+    fetch(`/database/ml/${serverId}/train-models/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': getCookie('csrftoken'),
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('✅ Model training completed successfully!');
+            refreshAllAnalysis();
+        } else {
+            alert('❌ Training failed: ' + (data.error || 'Unknown error'));
+        }
+    })
+    .catch(error => {
+        console.error('Training error:', error);
+        alert('❌ Training failed: ' + error.message);
+    })
+    .finally(() => {
+        button.innerHTML = originalText;
+        button.disabled = false;
+    });
+}
+
+// Advanced AI Functions
+function loadAdvancedPredictions() {
+    const aiMetricSelect = document.getElementById('aiMetricSelect');
+    const forecastHours = document.getElementById('forecastHours');
+    
+    if (!aiMetricSelect || !forecastHours) {
+        console.log('Advanced predictions controls not found - skipping');
+        return;
+    }
+    
+    const uiMetric = aiMetricSelect.value;
+    const metric = getAdvancedMetricKey ? getAdvancedMetricKey(uiMetric) : uiMetric;
+    const hours = forecastHours.value;
+    
+    console.log(`🧠 Loading advanced ML predictions for ${metric} (${hours}h)`);
+    
+    fetch(`/database/ml/${serverId}/advanced-predictions/?metric=${metric}&hours=${hours}`)
+        .then(response => response.json())
+        .then(data => {
+            updateAdvancedPredictionsChart(data);
+            updateMLModelStatus(data);
+        })
+        .catch(error => {
+            console.error('Error loading advanced predictions:', error);
+            document.getElementById('ml-model-status').innerHTML = 
+                '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>No ML models trained yet</div>';
+            document.getElementById('ensemble-confidence').innerHTML = 
+                '<span class="confidence-indicator confidence-low">Train Models First</span>';
+            document.getElementById('individual-models').innerHTML = 
+                '<div class="text-center"><small class="text-muted">Click "Train ML Models" to get started</small></div>';
+        });
+}
+
+function updateAdvancedPredictionsChart(data) {
+    const ctx = document.getElementById('advancedPredictionsChart').getContext('2d');
+    
+    if (advancedPredictionsChart) {
+        advancedPredictionsChart.destroy();
+    }
+    
+    const forecast = data.forecast;
+    if (!forecast) {
+        document.getElementById('advancedPredictionsChart').innerHTML = 
+            '<div class="alert alert-warning">No forecast data available</div>';
+        return;
+    }
+    
+    // Handle both old and new data formats
+    const forecastValues = forecast.predictions || forecast.values || [];
+    const confidenceIntervals = forecast.confidence_intervals || {};
+    
+    // Prepare datasets
+    const datasets = [
+        {
+            label: 'Ensemble Prediction',
+            data: forecastValues,
+            borderColor: '#007bff',
+            backgroundColor: 'rgba(0, 123, 255, 0.1)',
+            borderWidth: 3,
+            fill: false
+        }
+    ];
+    
+    // Add confidence intervals if available (handle both formats)
+    const lowerBound = confidenceIntervals.lower || forecast.lower_bound;
+    const upperBound = confidenceIntervals.upper || forecast.upper_bound;
+    
+    if (lowerBound && upperBound) {
+        datasets.push({
+            label: 'Confidence Interval',
+            data: upperBound,
+            borderColor: 'rgba(0, 123, 255, 0.3)',
+            backgroundColor: 'rgba(0, 123, 255, 0.1)',
+            borderWidth: 1,
+            fill: '+1'
+        });
+        datasets.push({
+            label: 'Lower Bound',
+            data: lowerBound,
+            borderColor: 'rgba(0, 123, 255, 0.3)',
+            backgroundColor: 'rgba(0, 123, 255, 0.1)',
+            borderWidth: 1,
+            fill: false
+        });
+    }
+    
+    // Add individual model predictions if available
+    const individualPreds = forecast.individual_predictions || {};
+    const colors = {
+                  'lstm': '#28a745',
+          'prophet': '#ffc107', 
+          'xgboost': '#dc3545'
+      };
+    
+    Object.keys(individualPreds).forEach(modelName => {
+        datasets.push({
+            label: modelName.toUpperCase(),
+            data: individualPreds[modelName].values,
+            borderColor: colors[modelName] || '#6c757d',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            borderDash: [5, 5],
+            fill: false
+        });
+    });
+    
+    // Prepare chart data with proper time parsing
+    const timestamps = forecast.timestamps || [];
+    const chartData = timestamps.map((timestamp, index) => ({
+        x: new Date(timestamp),
+        y: forecastValues[index]
+    }));
+    
+    // Update datasets to use point data format
+    const updatedDatasets = datasets.map(dataset => {
+        if (dataset.label === 'Ensemble Prediction') {
+            return {
+                ...dataset,
+                data: chartData
+            };
+        } else if (dataset.label === 'Confidence Interval' || dataset.label === 'Lower Bound') {
+            return {
+                ...dataset,
+                data: timestamps.map((timestamp, index) => ({
+                    x: new Date(timestamp),
+                    y: dataset.data[index] || 0
+                }))
+            };
+        } else {
+            // Individual model predictions
+            const modelData = forecast.individual_predictions?.[dataset.label.toLowerCase()];
+            if (modelData && modelData.values) {
+                return {
+                    ...dataset,
+                    data: timestamps.map((timestamp, index) => ({
+                        x: new Date(timestamp),
+                        y: modelData.values[index] || 0
+                    }))
+                };
+            }
+            return dataset;
+        }
+    });
+
+    advancedPredictionsChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: updatedDatasets
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                title: {
+                    display: true,
+                    text: `Advanced ML Predictions - ${data.target_metric} (${data.forecast_hours}h)`,
+                    font: { size: 16 }
+                },
+                legend: {
+                    display: true,
+                    position: 'top'
+                }
+            },
+            scales: {
+                x: {
+                    type: 'time',
+                    time: {
+                        unit: 'hour',
+                        displayFormats: {
+                            hour: 'MMM DD HH:mm'
+                        }
+                    },
+                    title: {
+                        display: true,
+                        text: 'Time'
+                    }
+                },
+                y: {
+                    beginAtZero: false,
+                    title: {
+                        display: true,
+                        text: data.target_metric.replace('_', ' ').toUpperCase()
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateMLModelStatus(data) {
+    const modelPerformance = data.model_performance || {};
+    const forecast = data.forecast || {};
+    
+    // Update ensemble confidence
+    const confidence = forecast.confidence || 0;
+    const confidenceContainer = document.getElementById('ensemble-confidence');
+    const confidenceClass = confidence > 0.8 ? 'confidence-high' : 
+                           confidence > 0.6 ? 'confidence-medium' : 'confidence-low';
+    confidenceContainer.innerHTML = 
+        `<span class="confidence-indicator ${confidenceClass}">${(confidence * 100).toFixed(1)}%</span>`;
+
+// Peak Analysis Functions - Already defined above
+    
+    // Update individual models
+    const modelsContainer = document.getElementById('individual-models');
+    let html = '';
+    
+    const modelNames = ['lstm', 'prophet', 'xgboost'];
+    modelNames.forEach(modelName => {
+        // Skip all individual models from display
+        if (modelName === 'xgboost' || modelName === 'prophet' || modelName === 'lstm') return;
+        
+        const isAvailable = modelPerformance[modelName]?.available || false;
+        const accuracy = modelPerformance[modelName]?.accuracy || 0;
+        const statusClass = isAvailable ? 'text-success' : 'text-muted';
+        const statusIcon = isAvailable ? 'fas fa-check-circle' : 'fas fa-times-circle';
+        
+        html += `
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <small class="${statusClass}">
+                    <i class="${statusIcon} me-1"></i>${modelName.toUpperCase()}
+                </small>
+                <small class="${statusClass}">${isAvailable ? (accuracy * 100).toFixed(0) + '%' : 'N/A'}</small>
+            </div>
+        `;
+    });
+    
+    modelsContainer.innerHTML = html;
+    
+    // Update overall AI model status
+    const statusContainer = document.getElementById('ml-model-status');
+    const modelsUsed = forecast.models_used || [];
+    const statusClass = modelsUsed.length >= 2 ? 'text-success' : 
+                       modelsUsed.length === 1 ? 'text-warning' : 'text-danger';
+    
+    statusContainer.innerHTML = `
+        <div class="text-center">
+            <div class="h4 ${statusClass}">${modelsUsed.length}/3</div>
+            <small class="text-muted">Models Active</small>
+            <div class="mt-2">
+                <small class="${statusClass}">
+                    ${modelsUsed.length >= 2 ? 'Excellent' : 
+                      modelsUsed.length === 1 ? 'Limited' : 'Poor'} Coverage
+                </small>
+            </div>
+        </div>
+    `;
+}
+
+function trainAdvancedModels() {
+    console.log('🚀 Training advanced ML models...');
+    
+    const button = event.target;
+    const originalText = button.innerHTML;
+    const statusContainer = document.getElementById('advanced-training-status');
+    
+    button.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Training...';
+    button.disabled = true;
+    statusContainer.innerHTML = '<div class="loading-spinner me-2 d-inline-block"></div>Training in progress...';
+    
+    const trainingData = {
+        metrics: ['cpu_usage_percent', 'memory_usage_mb', 'user_connections'],
+        force_retrain: true
+    };
+    
+    fetch(`/database/ml/${serverId}/train-advanced-models/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': getCookie('csrftoken'),
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(trainingData)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.training_results) {
+            const results = data.training_results;
+            let successCount = 0;
+            let totalModels = 0;
+            
+            Object.values(results).forEach(metricResults => {
+                if (typeof metricResults === 'object' && !metricResults.error) {
+                    Object.values(metricResults).forEach(modelResult => {
+                        totalModels++;
+                        if (modelResult.success) successCount++;
+                    });
+                }
+            });
+            
+            const successRate = totalModels > 0 ? (successCount / totalModels * 100).toFixed(0) : 0;
+            statusContainer.innerHTML = `
+                <div class="alert alert-success p-2">
+                    <i class="fas fa-check-circle me-1"></i>
+                    Training Complete: ${successCount}/${totalModels} models (${successRate}%)
+                </div>
+            `;
+            
+            // Refresh predictions
+            setTimeout(() => {
+                loadAdvancedPredictions();
+            }, 1000);
+            
+        } else {
+            statusContainer.innerHTML = 
+                '<div class="alert alert-danger p-2">Training failed: ' + (data.error || 'Unknown error') + '</div>';
+        }
+    })
+    .catch(error => {
+        console.error('Advanced training error:', error);
+        statusContainer.innerHTML = 
+            '<div class="alert alert-danger p-2">Training failed: ' + error.message + '</div>';
+    })
+    .finally(() => {
+        button.innerHTML = originalText;
+        button.disabled = false;
+    });
+}
+
+function loadMLInsights() {
+    console.log('💡 Loading ML insights...');
+    
+    fetch(`/database/ml/${serverId}/ai-insights/`)
+        .then(response => response.json())
+        .then(data => {
+            updatePerformanceTrends(data.performance_trends || {});
+            updateMLRecommendations(data.ai_recommendations || []);
+            updateProblematicSQL(data.problematic_sql_predictions || []);
+        })
+        .catch(error => {
+            console.error('Error loading ML insights:', error);
+            const performanceTrends = document.getElementById('performance-trends');
+            const mlRecommendations = document.getElementById('ml-recommendations');
+            const problematicSql = document.getElementById('problematic-sql');
+            
+            if (performanceTrends) {
+                performanceTrends.innerHTML = '<div class="alert alert-warning">Failed to load performance trends</div>';
+            }
+            if (mlRecommendations) {
+                mlRecommendations.innerHTML = '<div class="alert alert-warning">Failed to load recommendations</div>';
+            }
+            if (problematicSql) {
+                problematicSql.innerHTML = '<div class="alert alert-warning">Failed to load SQL analysis</div>';
+            }
+        });
+}
+
+function updatePerformanceTrends(trends) {
+    const container = document.getElementById('performance-trends');
+    
+    if (!container) {
+        console.warn('Performance trends container not found');
+        return;
+    }
+    
+    if (Object.keys(trends).length === 0) {
+        container.innerHTML = '<div class="alert alert-info">No trend data available</div>';
+        return;
+    }
+    
+    let html = '<div class="row">';
+    
+    Object.entries(trends).forEach(([metric, data]) => {
+        const trendIcon = data.trend === 'increasing' ? 'fas fa-arrow-up text-danger' : 
+                         data.trend === 'decreasing' ? 'fas fa-arrow-down text-success' : 
+                         'fas fa-arrow-right text-warning';
+        
+        const metricName = metric.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
+        
+        html += `
+            <div class="col-md-4 mb-3">
+                <div class="p-3 border rounded">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="mb-0">${metricName}</h6>
+                        <i class="${trendIcon}"></i>
+                    </div>
+                    <div class="row">
+                        <div class="col-6">
+                            <small class="text-muted">Current</small>
+                            <div class="fw-bold">${data.current_value.toFixed(1)}</div>
+                        </div>
+                        <div class="col-6">
+                            <small class="text-muted">Forecast Avg</small>
+                            <div class="fw-bold">${data.forecast_average.toFixed(1)}</div>
+                        </div>
+                    </div>
+                    <div class="mt-2">
+                        <small class="text-muted">
+                            Confidence: ${(data.confidence * 100).toFixed(0)}%
+                            ${data.models_used ? `(${data.models_used.join(', ')})` : ''}
+                        </small>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+    
+    html += '</div>';
+    container.innerHTML = html;
+}
+
+function updateProblematicSQL(sqlPredictions) {
+    const container = document.getElementById('problematic-sql');
+    
+    if (!container) {
+        console.warn('Problematic SQL container not found');
+        return;
+    }
+    
+    if (sqlPredictions.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-3">
+                <i class="fas fa-check-circle text-success fa-2x mb-2"></i>
+                <div class="text-success">No Problematic SQL Detected</div>
+                <small class="text-muted">No queries predicted to cause issues during system load increases</small>
+            </div>
+        `;
+        return;
+    }
+    
+    let html = '<div class="row">';
+    
+    sqlPredictions.forEach((query, index) => {
+        const riskClass = query.risk_level === 'high' ? 'danger' : query.risk_level === 'medium' ? 'warning' : 'info';
+        const riskIcon = query.risk_level === 'high' ? 'exclamation-triangle' : query.risk_level === 'medium' ? 'exclamation-circle' : 'info-circle';
+        
+        // Truncate SQL for card display
+        const displaySQL = query.sql_text.length > 150 ? query.sql_text.substring(0, 150) + '...' : query.sql_text;
+        
+        html += `
+            <div class="col-md-6 mb-3">
+                <div class="card border-${riskClass}">
+                    <div class="card-header bg-${riskClass} text-white">
+                        <h6 class="mb-0">
+                            <i class="fas fa-${riskIcon} me-2"></i>
+                            ${query.risk_level.toUpperCase()} Risk Query #${index + 1}
+                            <span class="badge bg-light text-dark ms-2">${query.problem_likelihood}% likelihood</span>
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <strong>SQL Query:</strong>
+                            <pre class="bg-light p-2 small" style="max-height: 120px; overflow-y: auto;"><code>${displaySQL}</code></pre>
+                        </div>
+                        
+                        <div class="row mb-2 small">
+                            <div class="col-6">
+                                <strong>Avg Duration:</strong> ${query.avg_duration_ms.toFixed(0)}ms
+                            </div>
+                            <div class="col-6">
+                                <strong>Executions:</strong> ${query.execution_count}
+                            </div>
+                        </div>
+                        
+                        <div class="mb-2">
+                            <strong>Risk Factors:</strong>
+                            <ul class="small mb-2">
+                                ${query.risk_factors.map(factor => `<li>${factor}</li>`).join('')}
+                            </ul>
+                        </div>
+                        
+                        ${query.optimization_suggestions.length > 0 ? `
+                            <div class="mb-2">
+                                <strong>Optimization Suggestions:</strong>
+                                <ul class="small text-success">
+                                    ${query.optimization_suggestions.map(suggestion => `<li>${suggestion}</li>`).join('')}
+                                </ul>
+                            </div>
+                        ` : ''}
+                        
+                        <button class="btn btn-sm btn-outline-primary" onclick="showFullSQL('${query.query_hash}', \`${query.full_sql_text.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">
+                            <i class="fas fa-eye me-1"></i>View Full Query
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+    
+    html += '</div>';
+    container.innerHTML = html;
+}
+
+function showFullSQL(queryHash, fullSQL) {
+    const modal = document.createElement('div');
+    modal.className = 'modal fade';
+    modal.innerHTML = `
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Full SQL Query</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-2">
+                        <strong>Query Hash:</strong> <code>${queryHash}</code>
+                    </div>
+                    <pre class="bg-light p-3" style="max-height: 400px; overflow-y: auto;"><code>${fullSQL}</code></pre>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary" onclick="copyToClipboard(\`${fullSQL.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`)">
+                        <i class="fas fa-copy me-1"></i>Copy Query
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    document.body.appendChild(modal);
+    const bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+    
+    modal.addEventListener('hidden.bs.modal', () => {
+        document.body.removeChild(modal);
+    });
+}
+
+function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).then(() => {
+        // Show toast notification
+        const toast = document.createElement('div');
+        toast.className = 'toast-notification';
+        toast.innerHTML = '<i class="fas fa-check me-2"></i>Query copied to clipboard!';
+        toast.style.cssText = 'position: fixed; top: 20px; right: 20px; background: #28a745; color: white; padding: 10px 15px; border-radius: 5px; z-index: 9999;';
+        document.body.appendChild(toast);
+        setTimeout(() => document.body.removeChild(toast), 3000);
+    }).catch(err => {
+        // Fallback for older browsers
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+        
+        const toast = document.createElement('div');
+        toast.className = 'toast-notification';
+        toast.innerHTML = '<i class="fas fa-check me-2"></i>Query copied to clipboard!';
+        toast.style.cssText = 'position: fixed; top: 20px; right: 20px; background: #28a745; color: white; padding: 10px 15px; border-radius: 5px; z-index: 9999;';
+        document.body.appendChild(toast);
+        setTimeout(() => document.body.removeChild(toast), 3000);
+    });
+}
+
+// Get CSRF token for POST requests
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+function scrollToModelPerformance() {
+    const modelSection = document.getElementById('model-performance-grid');
+    if (modelSection) {
+        modelSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+// Load Forecast Summary
+function loadForecastSummary() {
+    fetch(`/database/ml/${serverId}/future-predictions/`)
+        .then(response => response.json())
+        .then(data => {
+            updateForecastSummaryTable(data);
+        })
+        .catch(error => {
+            console.error('Error loading forecast summary:', error);
+        });
+}
+
+function updateForecastSummaryTable(data) {
+    const tableBody = document.getElementById('forecast-summary-table');
+    
+    if (!data || data.error) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="text-center text-muted">
+                    <i class="fas fa-exclamation-triangle me-1"></i>
+                    ${data?.error || 'Unable to load forecast data'}
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    // Extract current and forecast values
+    const metrics = [];
+    
+    // CPU Usage
+    if (data.predictions && data.predictions.cpu_usage_percent) {
+        const cpu = data.predictions.cpu_usage_percent;
+        const currentCpu = cpu.current_value || 0;
+        const forecastCpu = cpu.prediction_summary?.avg_predicted || 0;
+        
+        metrics.push({
+            name: 'CPU Usage',
+            current: currentCpu,
+            forecast: forecastCpu,
+            unit: '%',
+            threshold: 80,
+            timing: getPeakTiming(cpu)
+        });
+    }
+    
+    // Memory Usage (convert MB to GB for better readability)
+    if (data.predictions && data.predictions.memory_usage_mb) {
+        const memory = data.predictions.memory_usage_mb;
+        const currentMemory = memory.current_value || 0;
+        const forecastMemory = memory.prediction_summary?.avg_predicted || 0;
+        
+        metrics.push({
+            name: 'Memory Usage',
+            current: (currentMemory / 1024).toFixed(1),
+            forecast: (forecastMemory / 1024).toFixed(1),
+            unit: 'GB',
+            threshold: 8, // 8GB threshold
+            timing: getPeakTiming(memory)
+        });
+    }
+    
+    // User Connections
+    if (data.predictions && data.predictions.user_connections) {
+        const connections = data.predictions.user_connections;
+        const currentConn = connections.current_value || 0;
+        const forecastConn = connections.prediction_summary?.avg_predicted || 0;
+        
+        metrics.push({
+            name: 'User Connections',
+            current: currentConn,
+            forecast: forecastConn,
+            unit: '',
+            threshold: 100,
+            timing: getPeakTiming(connections)
+        });
+    }
+
+    if (metrics.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="7" class="text-center text-muted">
+                    <i class="fas fa-info-circle me-1"></i>
+                    No forecast data available
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    // Calculate timing information with peak times
+    const now = new Date();
+    const next24Hours = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    
+    // Get peak timing from the data if available
+    function getPeakTiming(metricData) {
+        if (metricData && metricData.prediction_summary && metricData.prediction_summary.peak_time) {
+            return `Peak: ${metricData.prediction_summary.peak_time}`;
+        }
+        // Show next few hours if hourly predictions available
+        if (metricData && metricData.hourly_predictions && metricData.hourly_predictions.length > 0) {
+            const next3Hours = metricData.hourly_predictions.slice(0, 3);
+            const timingDetails = next3Hours.map(pred => 
+                `${pred.time}: ${pred.predicted_value.toFixed(1)}${metricData.metric_name.includes('CPU') ? '%' : metricData.metric_name.includes('Memory') ? 'GB' : ''}`
+            ).join(', ');
+            return `Next 3h: ${timingDetails}`;
+        }
+        // Fallback to general timing
+        return `${now.toLocaleTimeString()} - ${next24Hours.toLocaleTimeString()}`;
+    }
+
+    let html = '';
+    metrics.forEach(metric => {
+        const trend = metric.forecast > metric.current ? 'up' : metric.forecast < metric.current ? 'down' : 'right';
+        const trendColor = trend === 'up' ? 'danger' : trend === 'down' ? 'success' : 'info';
+        const trendText = trend === 'up' ? 'Increasing' : trend === 'down' ? 'Decreasing' : 'Stable';
+        
+        const status = metric.forecast > metric.threshold ? 'warning' : 'success';
+        const statusIcon = metric.forecast > metric.threshold ? 'exclamation-triangle' : 'check-circle';
+        const statusText = metric.forecast > metric.threshold ? 'Watch' : 'Good';
+        
+        let recommendation = 'No action needed';
+        if (metric.name === 'CPU Usage' && metric.forecast > 80) {
+            recommendation = 'Monitor for CPU pressure. Consider query optimization.';
+        } else if (metric.name === 'Memory Usage' && metric.forecast > 8) {
+            recommendation = 'Memory usage may increase. Monitor for memory pressure.';
+        } else if (metric.name === 'User Connections' && metric.forecast > 100) {
+            recommendation = 'Connection count may spike. Check connection pooling.';
+        } else if (trend === 'up' && metric.forecast > metric.current * 1.5) {
+            recommendation = 'Significant increase expected. Monitor closely.';
+        }
+
+        html += `
+            <tr class="compact-text">
+                <td><strong>${metric.name}</strong></td>
+                <td>${metric.current}${metric.unit}</td>
+                <td>${metric.forecast}${metric.unit}</td>
+                <td><small class="text-muted">${metric.timing}</small></td>
+                <td>
+                    <span class="text-${trendColor}">
+                        <i class="fas fa-arrow-${trend} me-1"></i>${trendText}
+                    </span>
+                </td>
+                <td>
+                    <span class="text-${status}">
+                        <i class="fas fa-${statusIcon} me-1"></i>${statusText}
+                    </span>
+                </td>
+                <td><small class="text-muted">${recommendation}</small></td>
+            </tr>
+        `;
+    });
+
+    tableBody.innerHTML = html;
+}
+
+// Map UI metric to backend metric for advanced predictions
+function getAdvancedMetricKey(uiMetric) {
+    if (uiMetric === 'memory' || uiMetric === 'memory_usage_mb') return 'os_memory_usage_mb';
+    if (uiMetric === 'memory_usage_percent' || uiMetric === 'memory_percent') return 'os_memory_usage_percent';
+    if (uiMetric === 'cpu' || uiMetric === 'cpu_percent') return 'cpu_usage_percent';
+    if (uiMetric === 'connections' || uiMetric === 'user_connections') return 'user_connections';
+    return uiMetric;
+}
+
+// =======================================
+// Database Performance ML Functions
+// =======================================
+
+// Global chart variables for database performance
+let ioPerformancePredictionsChart = null;
+let memoryPerformancePredictionsChart = null;
+
+// Load Database Performance ML section
+function loadDatabasePerformanceML() {
+    console.log('🔧 Loading Database Performance ML predictions...');
+    
+    // Load all components in parallel
+    Promise.all([
+        loadIOPerformancePredictions(),
+        loadMemoryPerformancePredictions(),
+        loadPerformanceAlerts()
+    ]).then(() => {
+        console.log('✅ Database Performance ML section loaded successfully');
+    }).catch(error => {
+        console.error('❌ Error loading Database Performance ML:', error);
+    });
+}
+
+// Load I/O Performance Predictions
+function loadIOPerformancePredictions() {
+    return fetch(`/database/ml/${serverId}/io-performance-predictions/?hours=24`)
+        .then(response => response.json())
+        .then(data => {
+            updateIOPerformanceSummary(data);
+            updateIOPerformanceChart(data);
+            updateIOMetricsStatus(data);
+        })
+        .catch(error => {
+            console.error('Error loading I/O performance predictions:', error);
+            const container = document.getElementById('io-performance-summary');
+            if (container) {
+                container.innerHTML = 
+                    '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load I/O predictions</div>';
+            }
+        });
+}
+
+// Load Memory Performance Predictions
+function loadMemoryPerformancePredictions() {
+    return fetch(`/database/ml/${serverId}/memory-performance-predictions/?hours=24`)
+        .then(response => response.json())
+        .then(data => {
+            updateMemoryPerformanceSummary(data);
+            updateMemoryPerformanceChart(data);
+            updateMemoryMetricsStatus(data);
+        })
+        .catch(error => {
+            console.error('Error loading memory performance predictions:', error);
+            const container = document.getElementById('memory-performance-summary');
+            if (container) {
+                container.innerHTML = 
+                    '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load memory predictions</div>';
+            }
+        });
+}
+
+// Load Performance Alerts
+function loadPerformanceAlerts() {
+    return fetch(`/database/ml/${serverId}/database-performance-alerts/`)
+        .then(response => response.json())
+        .then(data => {
+            updatePerformanceAlertsSummary(data);
+            updatePerformanceAlertsDetails(data);
+            updateOverallPerformanceHealth(data);
+        })
+        .catch(error => {
+            console.error('Error loading performance alerts:', error);
+            const summaryContainer = document.getElementById('performance-alerts-summary');
+            if (summaryContainer) {
+                summaryContainer.innerHTML = 
+                    '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load alerts</div>';
+            }
+        });
+}
+
+// Update I/O Performance Summary Card
+function updateIOPerformanceSummary(data) {
+    const container = document.getElementById('io-performance-summary');
+    
+    if (!container) {
+        console.log('I/O performance summary container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    const summary = data.summary || {};
+    const healthClass = summary.overall_io_health === 'concerning' ? 'danger' : 'success';
+    const healthIcon = summary.overall_io_health === 'concerning' ? 'exclamation-triangle' : 'check-circle';
+    
+    container.innerHTML = `
+        <div class="text-center">
+            <div class="h5 text-${healthClass}">
+                <i class="fas fa-${healthIcon} me-1"></i>${summary.total_metrics_predicted || 0}
+            </div>
+            <small class="text-muted">Metrics Predicted</small>
+            <hr class="my-2">
+            <div class="row text-center">
+                <div class="col-6">
+                    <small class="text-${summary.latency_outlook === 'degrading' ? 'danger' : 'success'}">${summary.latency_outlook || 'stable'}</small><br>
+                    <small class="text-muted">Latency</small>
+                </div>
+                <div class="col-6">
+                    <small class="text-${summary.throughput_outlook === 'increasing' ? 'warning' : 'success'}">${summary.throughput_outlook || 'stable'}</small><br>
+                    <small class="text-muted">Throughput</small>
+                </div>
+            </div>
+            <hr class="my-2">
+            <small class="text-info">
+                <i class="fas fa-brain me-1"></i>
+                ${summary.avg_model_confidence || 0}% confidence
+            </small>
+        </div>
+    `;
+}
+
+// Update Memory Performance Summary Card
+function updateMemoryPerformanceSummary(data) {
+    const container = document.getElementById('memory-performance-summary');
+    
+    if (!container) {
+        console.log('Memory performance summary container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    const summary = data.summary || {};
+    const healthClass = summary.overall_memory_health === 'critical' ? 'danger' : 
+                       summary.overall_memory_health === 'warning' ? 'warning' : 'success';
+    const healthIcon = summary.overall_memory_health === 'critical' ? 'exclamation-triangle' : 
+                      summary.overall_memory_health === 'warning' ? 'exclamation-circle' : 'check-circle';
+    
+    container.innerHTML = `
+        <div class="text-center">
+            <div class="h5 text-${healthClass}">
+                <i class="fas fa-${healthIcon} me-1"></i>${summary.total_metrics_predicted || 0}
+            </div>
+            <small class="text-muted">Metrics Predicted</small>
+            <hr class="my-2">
+            <div class="row text-center">
+                <div class="col-6">
+                    <small class="text-${summary.buffer_efficiency_outlook === 'concerning' ? 'danger' : 'success'}">${summary.buffer_efficiency_score || 0}%</small><br>
+                    <small class="text-muted">Buffer Efficiency</small>
+                </div>
+                <div class="col-6">
+                    <small class="text-${summary.memory_pressure_outlook === 'high' ? 'danger' : summary.memory_pressure_outlook === 'medium' ? 'warning' : 'success'}">${summary.memory_pressure_score || 0}%</small><br>
+                    <small class="text-muted">Memory Health</small>
+                </div>
+            </div>
+            <hr class="my-2">
+            <small class="text-info">
+                <i class="fas fa-brain me-1"></i>
+                ${summary.avg_model_confidence || 0}% confidence
+            </small>
+        </div>
+    `;
+}
+
+// Update Performance Alerts Summary Card
+function updatePerformanceAlertsSummary(data) {
+    const container = document.getElementById('performance-alerts-summary');
+    
+    if (!container) {
+        console.log('Performance alerts summary container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    const summary = data.summary || {};
+    const criticalCount = summary.critical_count || 0;
+    const mediumCount = summary.medium_count || 0;
+    const totalAlerts = summary.total_alerts || 0;
+    
+    const alertClass = criticalCount > 0 ? 'danger' : mediumCount > 0 ? 'warning' : 'success';
+    const alertIcon = criticalCount > 0 ? 'exclamation-triangle' : mediumCount > 0 ? 'exclamation-circle' : 'check-circle';
+    
+    container.innerHTML = `
+        <div class="text-center">
+            <div class="h5 text-${alertClass}">
+                <i class="fas fa-${alertIcon} me-1"></i>${totalAlerts}
+            </div>
+            <small class="text-muted">Predictive Alerts</small>
+            <hr class="my-2">
+            <div class="row text-center">
+                <div class="col-6">
+                    <small class="text-danger">${criticalCount}</small><br>
+                    <small class="text-muted">Critical</small>
+                </div>
+                <div class="col-6">
+                    <small class="text-warning">${mediumCount}</small><br>
+                    <small class="text-muted">Medium</small>
+                </div>
+            </div>
+            ${totalAlerts === 0 ? `
+            <hr class="my-2">
+            <small class="text-success">
+                <i class="fas fa-check me-1"></i>
+                No alerts predicted
+            </small>
+            ` : ''}
+        </div>
+    `;
+}
+
+// Update Overall Performance Health Card
+function updateOverallPerformanceHealth(data) {
+    const container = document.getElementById('overall-performance-health');
+    
+    if (!container) {
+        console.log('Overall performance health container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    const summary = data.summary || {};
+    const ioHealth = summary.io_health || 'unknown';
+    const memoryHealth = summary.memory_health || 'unknown';
+    
+    // Calculate overall health score
+    let healthScore = 100;
+    let healthStatus = 'Excellent';
+    let healthClass = 'success';
+    let healthIcon = 'check-circle';
+    
+    if (summary.critical_count > 0) {
+        healthScore = 25;
+        healthStatus = 'Critical';
+        healthClass = 'danger';
+        healthIcon = 'times-circle';
+    } else if (summary.medium_count > 2) {
+        healthScore = 50;
+        healthStatus = 'Warning';
+        healthClass = 'warning';
+        healthIcon = 'exclamation-circle';
+    } else if (summary.medium_count > 0) {
+        healthScore = 75;
+        healthStatus = 'Good';
+        healthClass = 'info';
+        healthIcon = 'info-circle';
+    }
+    
+    container.innerHTML = `
+        <div class="text-center">
+            <div class="h5 text-${healthClass}">
+                <i class="fas fa-${healthIcon} me-1"></i>${healthScore}%
+            </div>
+            <small class="text-muted">${healthStatus}</small>
+            <hr class="my-2">
+            <div class="row text-center">
+                <div class="col-6">
+                    <small class="text-${ioHealth === 'concerning' ? 'danger' : 'success'}">${ioHealth}</small><br>
+                    <small class="text-muted">I/O Health</small>
+                </div>
+                <div class="col-6">
+                    <small class="text-${memoryHealth === 'critical' ? 'danger' : memoryHealth === 'warning' ? 'warning' : 'success'}">${memoryHealth}</small><br>
+                    <small class="text-muted">Memory Health</small>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+// Update I/O Performance Chart
+function updateIOPerformanceChart(data) {
+    const canvas = document.getElementById('ioPerformancePredictionsChart');
+    
+    if (!canvas) {
+        console.log('I/O performance predictions chart canvas not found');
+        return;
+    }
+    
+    const ctx = canvas.getContext('2d');
+    
+    if (ioPerformancePredictionsChart) {
+        ioPerformancePredictionsChart.destroy();
+    }
+    
+    if (data.error || !data.predictions) {
+        document.querySelector('#ioPerformancePredictionsChart').parentElement.innerHTML = 
+            `<div class="alert alert-info">${data.error || 'No I/O prediction data available'}</div>`;
+        return;
+    }
+    
+    const datasets = [];
+    const colors = {
+        'avg_disk_read_ms': '#e74c3c',
+        'avg_disk_write_ms': '#c0392b',
+        'page_reads_per_sec': '#3498db',
+        'page_writes_per_sec': '#2980b9',
+        'avg_io_wait_sec_per_file': '#f39c12',
+        'avg_read_io_wait_sec': '#d35400',
+        'avg_write_io_wait_sec': '#e67e22'
+    };
+    
+    // Add datasets for each I/O metric
+    Object.keys(data.predictions).forEach(metricKey => {
+        const metric = data.predictions[metricKey];
+        if (metric.hourly_predictions && metric.hourly_predictions.length > 0) {
+            datasets.push({
+                label: metric.metric_name,
+                data: metric.hourly_predictions.map(p => ({
+                    x: new Date(p.datetime),
+                    y: p.predicted_value
+                })),
+                borderColor: colors[metricKey] || '#95a5a6',
+                backgroundColor: 'transparent',
+                borderWidth: 2,
+                fill: false,
+                lineTension: 0.4,
+                pointRadius: 1
+            });
+        }
+    });
+    
+    ioPerformancePredictionsChart = new Chart(ctx, {
+        type: 'line',
+        data: { datasets: datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            title: {
+                display: true,
+                text: 'I/O Performance Predictions (Next 24 Hours)',
+                fontSize: 14,
+                fontStyle: 'bold'
+            },
+            legend: {
+                position: 'top',
+                labels: { fontSize: 10 }
+            },
+            scales: {
+                xAxes: [{
+                    type: 'time',
+                    time: {
+                        unit: 'hour',
+                        stepSize: 4,
+                        displayFormats: { hour: 'HH:mm' },
+                        tooltipFormat: 'MMM DD, HH:mm'
+                    },
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'Time'
+                    }
+                }],
+                yAxes: [{
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'I/O Metrics (various units)'
+                    },
+                    ticks: { beginAtZero: true }
+                }]
+            },
+            hover: { intersect: false, mode: 'index' },
+            tooltips: { intersect: false, mode: 'index' }
+        }
+    });
+}
+
+// Update Memory Performance Chart
+function updateMemoryPerformanceChart(data) {
+    const canvas = document.getElementById('memoryPerformancePredictionsChart');
+    
+    if (!canvas) {
+        console.log('Memory performance predictions chart canvas not found');
+        return;
+    }
+    
+    const ctx = canvas.getContext('2d');
+    
+    if (memoryPerformancePredictionsChart) {
+        memoryPerformancePredictionsChart.destroy();
+    }
+    
+    if (data.error || !data.predictions) {
+        document.querySelector('#memoryPerformancePredictionsChart').parentElement.innerHTML = 
+            `<div class="alert alert-info">${data.error || 'No memory prediction data available'}</div>`;
+        return;
+    }
+    
+    const datasets = [];
+    const colors = {
+        'buffer_cache_hit_ratio': '#27ae60',
+        'page_life_expectancy': '#2ecc71',
+        'memory_percentage_used': '#e74c3c',
+        'buffer_cache_size_mb': '#3498db',
+        'plan_cache_size_mb': '#9b59b6',
+        'available_physical_memory_mb': '#f39c12'
+    };
+    
+    // Add datasets for each memory metric
+    Object.keys(data.predictions).forEach(metricKey => {
+        const metric = data.predictions[metricKey];
+        if (metric.hourly_predictions && metric.hourly_predictions.length > 0) {
+            datasets.push({
+                label: metric.metric_name,
+                data: metric.hourly_predictions.map(p => ({
+                    x: new Date(p.datetime),
+                    y: p.predicted_value
+                })),
+                borderColor: colors[metricKey] || '#95a5a6',
+                backgroundColor: 'transparent',
+                borderWidth: 2,
+                fill: false,
+                lineTension: 0.4,
+                pointRadius: 1
+            });
+        }
+    });
+    
+    memoryPerformancePredictionsChart = new Chart(ctx, {
+        type: 'line',
+        data: { datasets: datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            title: {
+                display: true,
+                text: 'Memory Performance Predictions (Next 24 Hours)',
+                fontSize: 14,
+                fontStyle: 'bold'
+            },
+            legend: {
+                position: 'top',
+                labels: { fontSize: 10 }
+            },
+            scales: {
+                xAxes: [{
+                    type: 'time',
+                    time: {
+                        unit: 'hour',
+                        stepSize: 4,
+                        displayFormats: { hour: 'HH:mm' },
+                        tooltipFormat: 'MMM DD, HH:mm'
+                    },
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'Time'
+                    }
+                }],
+                yAxes: [{
+                    scaleLabel: {
+                        display: true,
+                        labelString: 'Memory Metrics (various units)'
+                    },
+                    ticks: { beginAtZero: true }
+                }]
+            },
+            hover: { intersect: false, mode: 'index' },
+            tooltips: { intersect: false, mode: 'index' }
+        }
+    });
+}
+
+// Update I/O Metrics Status
+function updateIOMetricsStatus(data) {
+    const container = document.getElementById('io-metrics-status');
+    const alertsContainer = document.getElementById('io-latency-alerts');
+    
+    if (!container) {
+        console.log('I/O metrics status container not found');
+        return;
+    }
+    
+    if (!alertsContainer) {
+        console.log('I/O latency alerts container not found');
+        return;
+    }
+    
+    if (data.error || !data.predictions) {
+        container.innerHTML = `<div class="alert alert-warning">No I/O data</div>`;
+        alertsContainer.innerHTML = `<small class="text-muted">No latency predictions</small>`;
+        return;
+    }
+    
+    const summary = data.summary || {};
+    let html = `
+        <div class="mb-2">
+            <small class="text-muted">Predictions:</small><br>
+            <strong>${summary.total_metrics_predicted || 0} metrics</strong>
+        </div>
+        <div class="mb-2">
+            <small class="text-muted">Confidence:</small><br>
+            <strong>${summary.avg_model_confidence || 0}%</strong>
+        </div>
+        <div class="mb-2">
+            <small class="text-muted">Alerts:</small><br>
+            <strong class="text-${summary.high_priority_alerts > 0 ? 'danger' : 'success'}">${summary.high_priority_alerts || 0} high</strong>
+        </div>
+    `;
+    
+    container.innerHTML = html;
+    
+    // Update latency alerts
+    const alerts = data.alerts || [];
+    const latencyAlerts = alerts.filter(a => a.type === 'latency_degradation');
+    
+    if (latencyAlerts.length === 0) {
+        alertsContainer.innerHTML = `<small class="text-success"><i class="fas fa-check me-1"></i>No latency issues predicted</small>`;
+    } else {
+        let alertsHtml = '';
+        latencyAlerts.forEach(alert => {
+            const severityClass = alert.severity === 'high' ? 'danger' : 'warning';
+            alertsHtml += `
+                <div class="alert alert-${severityClass} py-1 px-2 mb-1" style="font-size: 0.8em;">
+                    <i class="fas fa-exclamation-triangle me-1"></i>
+                    ${alert.message}
+                </div>
+            `;
+        });
+        alertsContainer.innerHTML = alertsHtml;
+    }
+}
+
+// Update Memory Metrics Status
+function updateMemoryMetricsStatus(data) {
+    const container = document.getElementById('memory-metrics-status');
+    const alertsContainer = document.getElementById('buffer-efficiency-alerts');
+    
+    if (!container) {
+        console.log('Memory metrics status container not found');
+        return;
+    }
+    
+    if (!alertsContainer) {
+        console.log('Buffer efficiency alerts container not found');
+        return;
+    }
+    
+    if (data.error || !data.predictions) {
+        container.innerHTML = `<div class="alert alert-warning">No memory data</div>`;
+        alertsContainer.innerHTML = `<small class="text-muted">No buffer predictions</small>`;
+        return;
+    }
+    
+    const summary = data.summary || {};
+    let html = `
+        <div class="mb-2">
+            <small class="text-muted">Predictions:</small><br>
+            <strong>${summary.total_metrics_predicted || 0} metrics</strong>
+        </div>
+        <div class="mb-2">
+            <small class="text-muted">Confidence:</small><br>
+            <strong>${summary.avg_model_confidence || 0}%</strong>
+        </div>
+        <div class="mb-2">
+            <small class="text-muted">Alerts:</small><br>
+            <strong class="text-${summary.critical_alerts > 0 ? 'danger' : 'success'}">${summary.critical_alerts || 0} critical</strong>
+        </div>
+    `;
+    
+    container.innerHTML = html;
+    
+    // Update buffer efficiency alerts
+    const alerts = data.alerts || [];
+    const bufferAlerts = alerts.filter(a => a.type === 'buffer_hit_degradation' || a.type === 'ple_degradation');
+    
+    if (bufferAlerts.length === 0) {
+        alertsContainer.innerHTML = `<small class="text-success"><i class="fas fa-check me-1"></i>Buffer efficiency stable</small>`;
+    } else {
+        let alertsHtml = '';
+        bufferAlerts.forEach(alert => {
+            const severityClass = alert.severity === 'high' ? 'danger' : 'warning';
+            alertsHtml += `
+                <div class="alert alert-${severityClass} py-1 px-2 mb-1" style="font-size: 0.8em;">
+                    <i class="fas fa-exclamation-triangle me-1"></i>
+                    ${alert.message}
+                </div>
+            `;
+        });
+        alertsContainer.innerHTML = alertsHtml;
+    }
+}
+
+// Update Performance Alerts Details
+function updatePerformanceAlertsDetails(data) {
+    const container = document.getElementById('performance-alerts-details');
+    
+    if (!container) {
+        console.log('Performance alerts details container not found');
+        return;
+    }
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    const ioAlerts = data.io_alerts || [];
+    const memoryAlerts = data.memory_alerts || [];
+    const recommendations = data.recommendations || [];
+    const allAlerts = [...ioAlerts, ...memoryAlerts];
+    
+    if (allAlerts.length === 0) {
+        container.innerHTML = `
+            <div class="text-center py-4">
+                <i class="fas fa-check-circle fa-3x text-success mb-3"></i>
+                <h6 class="text-success">No Performance Issues Predicted</h6>
+                <p class="text-muted">All I/O and memory metrics are forecasted to remain within normal ranges</p>
+            </div>
+        `;
+        return;
+    }
+    
+    let html = `
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <h6><i class="fas fa-hdd me-2 text-danger"></i>I/O Alerts (${ioAlerts.length})</h6>
+                ${ioAlerts.length === 0 ? '<p class="text-muted">No I/O issues predicted</p>' : ''}
+                ${ioAlerts.map(alert => `
+                    <div class="alert alert-${alert.severity === 'high' ? 'danger' : 'warning'} py-2 mb-2">
+                        <strong>${alert.type.replace('_', ' ').toUpperCase()}</strong><br>
+                        <small>${alert.message}</small>
+                    </div>
+                `).join('')}
+            </div>
+            <div class="col-md-6">
+                <h6><i class="fas fa-memory me-2 text-primary"></i>Memory Alerts (${memoryAlerts.length})</h6>
+                ${memoryAlerts.length === 0 ? '<p class="text-muted">No memory issues predicted</p>' : ''}
+                ${memoryAlerts.map(alert => `
+                    <div class="alert alert-${alert.severity === 'high' ? 'danger' : 'warning'} py-2 mb-2">
+                        <strong>${alert.type.replace('_', ' ').toUpperCase()}</strong><br>
+                        <small>${alert.message}</small>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+    
+    if (recommendations.length > 0) {
+        html += `
+            <h6><i class="fas fa-lightbulb me-2 text-warning"></i>Recommended Actions</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-borderless">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Category</th>
+                            <th>Priority</th>
+                            <th>Action</th>
+                            <th>Timeline</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${recommendations.map(rec => `
+                            <tr>
+                                <td><span class="badge bg-secondary">${rec.category}</span></td>
+                                <td><span class="badge bg-${rec.priority === 'high' ? 'danger' : 'warning'}">${rec.priority}</span></td>
+                                <td><small>${rec.action}</small></td>
+                                <td><small class="text-muted">${rec.timeline}</small></td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    }
+    
+    container.innerHTML = html;
+}
+
+// Session/Connection Forecast Analysis Functions
+function loadSessionConnectionForecast() {
+    console.log('🔗 Loading session/connection forecast analysis...');
+    
+    fetch(`/database/ml/${serverId}/session-connection-forecast/`)
+        .then(response => {
+            console.log('Session connection forecast response status:', response.status);
+            return response.json();
+        })
+        .then(data => {
+            console.log('Session connection forecast data:', data);
+            updateSessionConnectionForecastChart(data);
+            updateConnectionMetrics(data);
+        })
+                .catch(error => {
+            console.error('Error loading session/connection forecast:', error);
+            const container = document.getElementById('connection-metrics');
+            if (container) {
+                container.innerHTML = '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load connection data</div>';
+            }
+        });
+}
+
+function updateSessionConnectionForecastChart(data) {
+    console.log('Updating session connection forecast chart with data:', data);
+    
+    // Check if Chart.js is available
+    if (typeof Chart === 'undefined') {
+        console.error('Chart.js is not loaded');
+        const canvas = document.getElementById('sessionConnectionForecastChart');
+        if (canvas && canvas.parentElement) {
+            canvas.parentElement.innerHTML = '<div class="alert alert-danger">Chart.js library not loaded</div>';
+        }
+        return;
+    }
+    
+    const canvas = document.getElementById('sessionConnectionForecastChart');
+    if (!canvas) {
+        console.log('Session connection forecast chart canvas not found');
+        return;
+    }
+    
+    console.log('Canvas found:', canvas);
+    console.log('Canvas dimensions:', canvas.width, 'x', canvas.height);
+    console.log('Canvas parent:', canvas.parentElement);
+    
+    // Canvas found and ready
+    console.log('Canvas found and ready for chart');
+    
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        console.error('Could not get 2D context from canvas');
+        return;
+    }
+    
+    if (sessionConnectionForecastChart) {
+        sessionConnectionForecastChart.destroy();
+    }
+
+    if (data.error) {
+        console.log('Session connection forecast data has error:', data.error);
+        ctx.canvas.parentElement.innerHTML = `<div class="alert alert-info">${data.error}</div>`;
+        return;
+    }
+
+    const chartData = data.forecast_data || [];
+    console.log('Chart data:', chartData);
+    
+    if (chartData.length === 0) {
+        console.log('No chart data available');
+        ctx.canvas.parentElement.innerHTML = `<div class="alert alert-info">No connection data available</div>`;
+        return;
+    }
+    
+    const labels = chartData.map(d => new Date(d.timestamp));
+    const actualValues = chartData.map(d => d.actual_connections);
+    const predictedValues = chartData.map(d => d.predicted_connections);
+    
+    console.log('Chart labels:', labels);
+    console.log('Actual values:', actualValues);
+    console.log('Predicted values:', predictedValues);
+    
+    // Separate historical and future data
+    const historicalData = data.historical_data || [];
+    const futureData = data.future_data || [];
+    
+    // Create separate datasets for historical and future predictions
+    const historicalLabels = historicalData.map(d => new Date(d.timestamp));
+    const historicalActual = historicalData.map(d => d.actual_connections);
+    const historicalPredicted = historicalData.map(d => d.predicted_connections);
+    
+    const futureLabels = futureData.map(d => new Date(d.timestamp));
+    const futurePredicted = futureData.map(d => d.predicted_connections);
+    
+    // Combine all labels
+    const allLabels = [...historicalLabels, ...futureLabels];
+    
+    // Create datasets with proper null values for separation
+    const actualDataset = [...historicalActual, ...Array(futureLabels.length).fill(null)];
+    const historicalPredictedDataset = [...historicalPredicted, ...Array(futureLabels.length).fill(null)];
+    const futurePredictedDataset = [...Array(historicalLabels.length).fill(null), ...futurePredicted];
+    
+    console.log('Creating session connection forecast chart with enhanced data');
+    
+    // Chart.js is working, proceed with real chart
+    
+    try {
+        sessionConnectionForecastChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: allLabels,
+                datasets: [
+                    {
+                        label: 'Actual Connections',
+                        data: actualDataset,
+                        borderColor: '#3498db',
+                        backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                        fill: false,
+                        lineTension: 0.4,
+                        pointRadius: 3
+                    },
+                    {
+                        label: 'Historical Predictions',
+                        data: historicalPredictedDataset,
+                        borderColor: '#e74c3c',
+                        backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                        fill: false,
+                        lineTension: 0.4,
+                        borderDash: [5, 5],
+                        pointRadius: 2
+                    },
+                    {
+                        label: 'Future Predictions',
+                        data: futurePredictedDataset,
+                        borderColor: '#f39c12',
+                        backgroundColor: 'rgba(243, 156, 18, 0.1)',
+                        fill: false,
+                        lineTension: 0.4,
+                        borderDash: [3, 3],
+                        pointRadius: 2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Connection Forecast Analysis with Future Predictions'
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: 'Number of Connections'
+                        }
+                    }
+                }
+            }
+        });
+        console.log('Session connection forecast chart created successfully');
+    } catch (error) {
+        console.error('Error creating session connection forecast chart:', error);
+        ctx.canvas.parentElement.innerHTML = `<div class="alert alert-danger">Error creating chart: ${error.message}</div>`;
+    }
+}
+
+function updateConnectionMetrics(data) {
+    const metricsContainer = document.getElementById('connection-metrics');
+    const peakContainer = document.getElementById('connection-peak-periods');
+    const capacityContainer = document.getElementById('connection-capacity-planning');
+    
+    if (!metricsContainer || !peakContainer || !capacityContainer) {
+        console.log('Connection metrics containers not found');
+        return;
+    }
+    
+    if (data.error) {
+        metricsContainer.innerHTML = `<div class="alert alert-warning">${data.error}</div>`;
+        return;
+    }
+    
+    const metrics = data.metrics || {};
+    const peakPeriods = data.peak_periods || [];
+    const capacityPlan = data.capacity_planning || {};
+    
+    // Update metrics - compact layout
+    let metricsHtml = `
+        <div class="row text-center">
+            <div class="col-4">
+                <small class="text-muted">Current</small><br>
+                <strong>${metrics.current_connections || 0}</strong>
+            </div>
+            <div class="col-4">
+                <small class="text-muted">Peak</small><br>
+                <strong>${metrics.peak_connections || 0}</strong>
+            </div>
+            <div class="col-4">
+                <small class="text-muted">Avg</small><br>
+                <strong>${metrics.avg_connections || 0}</strong>
+            </div>
+        </div>
+    `;
+    metricsContainer.innerHTML = metricsHtml;
+    
+    // Update peak periods - compact layout
+    if (peakPeriods.length === 0) {
+        peakContainer.innerHTML = `<small class="text-success">No peak periods detected</small>`;
+    } else {
+        let peakHtml = '';
+        peakPeriods.slice(0, 2).forEach(peak => {
+            peakHtml += `
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <small class="text-danger">${peak.connections}</small>
+                    <small class="text-muted">${new Date(peak.timestamp).toLocaleTimeString()}</small>
+                </div>
+            `;
+        });
+        peakContainer.innerHTML = peakHtml;
+    }
+    
+    // Update capacity planning - compact layout
+    let capacityHtml = `
+        <div class="row text-center">
+            <div class="col-6">
+                <small class="text-muted">Recommended</small><br>
+                <strong>${capacityPlan.recommended_capacity || 0}</strong>
+            </div>
+            <div class="col-6">
+                <small class="text-muted">Growth</small><br>
+                <strong>${capacityPlan.growth_rate || 0}%</strong>
+            </div>
+        </div>
+    `;
+    capacityContainer.innerHTML = capacityHtml;
+}
+
+
+
+// ML-Based Recommendations Functions
+function loadMLRecommendations() {
+    console.log('🤖 Loading ML-based recommendations...');
+    
+    // Load all recommendation components in parallel
+    Promise.all([
+        loadQueryOptimizationSuggestions(),
+        loadAutoTuningSuggestions()
+    ]).then(() => {
+        console.log('✅ ML recommendations loaded successfully');
+    }).catch(error => {
+        console.error('❌ Error loading ML recommendations:', error);
+    });
+}
+
+function loadQueryOptimizationSuggestions() {
+    return fetch(`/database/ml/${serverId}/query-optimization-suggestions/`)
+        .then(response => response.json())
+        .then(data => {
+            updateQueryOptimizationSuggestions(data);
+        })
+        .catch(error => {
+            console.error('Error loading query optimization suggestions:', error);
+            const container = document.getElementById('query-optimization-suggestions');
+            if (container) {
+                container.innerHTML = '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load query suggestions</div>';
+            }
+        });
+}
+
+function updateQueryOptimizationSuggestions(data) {
+    const container = document.getElementById('query-optimization-suggestions');
+    if (!container) return;
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-info">${data.error}</div>`;
+        return;
+    }
+    
+    const expensiveQueries = data.expensive_queries || [];
+    const performanceStats = data.performance_stats || {};
+    const advancedSuggestions = data.advanced_suggestions || [];
+    const indexRecommendations = data.index_recommendations || [];
+    const missingIndexes = data.missing_indexes || [];
+    
+    let html = '';
+    
+    // Show summary
+    html += `
+        <div class="mb-3">
+            <h6 class="text-primary">🧠 Advanced AI-Powered Query Analysis</h6>
+            <div class="row text-center">
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-primary">${data.total_queries_analyzed || 0}</div>
+                    <small class="text-muted">Queries Analyzed</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-danger">${data.total_expensive_queries || 0}</div>
+                    <small class="text-muted">Expensive Queries</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-warning">${indexRecommendations.length}</div>
+                    <small class="text-muted">Smart Index Recs</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-info">${advancedSuggestions.length}</div>
+                    <small class="text-muted">AI Strategies</small>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Show performance stats
+    if (performanceStats.avg_duration) {
+        html += `
+            <div class="mb-3">
+                <div class="row text-center">
+                    <div class="col-md-4">
+                        <div class="h6 mb-0 text-primary">${performanceStats.avg_duration.toFixed(0)}ms</div>
+                        <small class="text-muted">Avg Duration</small>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="h6 mb-0 text-warning">${performanceStats.slow_queries || 0}</div>
+                        <small class="text-muted">Slow Queries</small>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="h6 mb-0 text-danger">${performanceStats.very_slow_queries || 0}</div>
+                        <small class="text-muted">Very Slow</small>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    
+    // Show data sources
+    if (data.data_sources && data.data_sources.length > 0) {
+        html += `
+            <div class="mb-3">
+                <small class="text-muted">
+                    <strong>Data Sources:</strong> ${data.data_sources.join(', ')}
+                </small>
+            </div>
+        `;
+    }
+    
+    // Show expensive queries with advanced analysis
+    if (expensiveQueries.length > 0) {
+        html += '<div class="mb-3"><strong class="text-primary">🚨 Intelligent Query Analysis:</strong></div>';
+        
+        expensiveQueries.slice(0, 5).forEach((query, index) => {
+            const riskClass = query.risk_level === 'critical' ? 'danger' : 
+                             query.risk_level === 'high' ? 'warning' : 'info';
+            
+            html += `
+                <div class="alert alert-${riskClass} py-2 px-3 mb-2" style="font-size: 0.85em;">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div class="flex-grow-1">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="badge bg-${riskClass}">${query.risk_level.toUpperCase()}</span>
+                                <span class="badge bg-info">${query.data_source}</span>
+                                <span class="badge bg-success">${Math.round(query.predicted_improvement || 0)}% improvement</span>
+                            </div>
+                            <div class="mb-1">
+                                <a href="${query.query_link}" class="text-decoration-none" target="_blank">
+                                    <strong>${query.query_text}</strong>
+                                    <i class="fas fa-external-link-alt ms-1"></i>
+                                </a>
+                            </div>
+                            <div class="mb-1 small">
+                                <strong>Duration:</strong> ${query.avg_duration_ms.toFixed(0)}ms | 
+                                <strong>Executions:</strong> ${query.execution_count} | 
+                                <strong>CPU:</strong> ${query.total_cpu_ms.toFixed(0)}ms | 
+                                <strong>Reads:</strong> ${query.total_reads.toLocaleString()}
+                            </div>
+                            ${query.optimization_suggestions && query.optimization_suggestions.length > 0 ? `
+                                <div class="mt-2">
+                                    <strong>🎯 Specific AI Optimizations:</strong>
+                                    ${query.optimization_suggestions.map(suggestion => `
+                                        <div class="small mt-1 p-2 bg-light rounded">
+                                            <div class="d-flex justify-content-between">
+                                                <strong class="text-${suggestion.priority === 'critical' ? 'danger' : suggestion.priority === 'high' ? 'warning' : 'info'}">${suggestion.title}</strong>
+                                                <span class="badge bg-${suggestion.impact === 'critical' ? 'danger' : suggestion.impact === 'high' ? 'warning' : 'info'}">${suggestion.estimated_improvement}</span>
+                                            </div>
+                                            <div class="mb-1"><small class="text-muted">${suggestion.description}</small></div>
+                                            <div class="mb-1"><strong>Action:</strong> ${suggestion.action}</div>
+                                            ${suggestion.sql_example ? `
+                                                <div class="mb-1">
+                                                    <strong>SQL Example:</strong>
+                                                    <br><code class="small bg-dark text-light p-1 rounded">${suggestion.sql_example}</code>
+                                                </div>
+                                            ` : ''}
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            ` : ''}
+                            ${query.analysis_details && query.analysis_details.patterns ? `
+                                <div class="mt-2">
+                                    <strong>🔍 Detected Patterns:</strong>
+                                    <div class="small">
+                                        ${Object.keys(query.analysis_details.patterns).map(pattern => 
+                                            `<span class="badge bg-secondary me-1">${pattern.replace('_', ' ')}</span>`
+                                        ).join('')}
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+    
+    // Show index recommendations
+    if (indexRecommendations.length > 0) {
+        html += '<div class="mb-3"><strong class="text-primary">📊 Top Index Recommendations:</strong></div>';
+        indexRecommendations.slice(0, 3).forEach((rec, index) => {
+            const priorityClass = rec.priority === 'high' ? 'warning' : rec.priority === 'critical' ? 'danger' : 'info';
+            
+            html += `
+                <div class="alert alert-${priorityClass} py-2 px-3 mb-2" style="font-size: 0.85em;">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="badge bg-${priorityClass}">${rec.priority}</span>
+                                <span class="badge bg-info">${rec.type || 'index'}</span>
+                            </div>
+                            <div class="mb-1"><strong>${rec.table_name}</strong></div>
+                            <div class="mb-1 small">
+                                ${rec.equality_columns ? `<strong>Equality:</strong> ${rec.equality_columns}<br>` : ''}
+                                ${rec.inequality_columns ? `<strong>Inequality:</strong> ${rec.inequality_columns}<br>` : ''}
+                                ${rec.included_columns ? `<strong>Included:</strong> ${rec.included_columns}<br>` : ''}
+                            </div>
+                            <div class="mb-1">
+                                <small class="text-muted">
+                                    ${rec.usage_description} | ${rec.impact_description}
+                                </small>
+                            </div>
+                            ${rec.create_index_sql ? `
+                                <div class="mt-2">
+                                    <button class="btn btn-sm btn-outline-primary" onclick="copyToClipboard('${rec.create_index_sql.replace(/'/g, "\\'")}')">
+                                        <i class="fas fa-copy me-1"></i>Copy SQL
+                                    </button>
+                                    <small class="text-muted ms-2">${rec.index_name}</small>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+    
+    // Show advanced AI-powered optimization strategies
+    if (advancedSuggestions.length > 0) {
+        html += '<div class="mb-3"><strong class="text-primary">🧠 AI-Powered Optimization Strategies:</strong></div>';
+        advancedSuggestions.slice(0, 3).forEach((suggestion, index) => {
+            const impactClass = suggestion.impact === 'critical' ? 'danger' : 
+                               suggestion.impact === 'high' ? 'warning' : 'info';
+            
+            html += `
+                <div class="alert alert-${impactClass} py-2 px-3 mb-2" style="font-size: 0.85em;">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="badge bg-${impactClass}">${suggestion.impact}</span>
+                                <span class="badge bg-info">${suggestion.priority || 'medium'}</span>
+                            </div>
+                            <div class="mb-1"><strong>${suggestion.title}</strong></div>
+                            <div class="mb-1 small">${suggestion.description}</div>
+                            <div class="mb-1 small">
+                                <strong>Estimated Improvement:</strong> ${suggestion.estimated_improvement}
+                            </div>
+                            ${suggestion.action ? `
+                                <div class="mt-2">
+                                    <strong>🎯 Action:</strong> ${suggestion.action}
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+    
+    container.innerHTML = html;
+}
+
+
+
+function loadAutoTuningSuggestions() {
+    return fetch(`/database/ml/${serverId}/auto-tuning-suggestions/`)
+        .then(response => response.json())
+        .then(data => {
+            updateAutoTuningSuggestions(data);
+        })
+        .catch(error => {
+            console.error('Error loading auto-tuning suggestions:', error);
+            const container = document.getElementById('auto-tuning-suggestions');
+            if (container) {
+                container.innerHTML = '<div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>Unable to load tuning suggestions</div>';
+            }
+        });
+}
+
+function updateAutoTuningSuggestions(data) {
+    const container = document.getElementById('auto-tuning-suggestions');
+    if (!container) return;
+    
+    if (data.error) {
+        container.innerHTML = `<div class="alert alert-info">${data.error}</div>`;
+        return;
+    }
+    
+    const suggestions = data.suggestions || [];
+    const summary = data.summary || {};
+    
+    let html = '';
+    
+    // Show summary
+    html += `
+        <div class="mb-3">
+            <div class="row text-center">
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-primary">${summary.total_recommendations || 0}</div>
+                    <small class="text-muted">Total Recommendations</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-danger">${summary.critical_issues || 0}</div>
+                    <small class="text-muted">Critical Issues</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-warning">${summary.high_priority || 0}</div>
+                    <small class="text-muted">High Priority</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="h5 mb-0 text-info">${summary.medium_priority || 0}</div>
+                    <small class="text-muted">Medium Priority</small>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Sort by priority (critical > high > medium > low)
+    const priorityOrder = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1};
+    suggestions.sort((a, b) => priorityOrder[b.priority] - priorityOrder[a.priority]);
+    
+    if (suggestions.length > 0) {
+        html += '<div class="mb-3"><strong class="text-primary">🔧 Auto Tuning Recommendations:</strong></div>';
+        
+        suggestions.slice(0, 5).forEach(suggestion => {
+            const priorityClass = suggestion.priority === 'critical' ? 'danger' : 
+                                 suggestion.priority === 'high' ? 'warning' : 
+                                 suggestion.priority === 'medium' ? 'info' : 'secondary';
+            
+            const iconMap = {
+                'configuration': 'fas fa-cog',
+                'memory': 'fas fa-memory',
+                'cpu': 'fas fa-microchip',
+                'connections': 'fas fa-network-wired',
+                'performance': 'fas fa-tachometer-alt'
+            };
+            
+            const icon = iconMap[suggestion.type] || 'fas fa-cog';
+            
+            html += `
+                <div class="alert alert-${priorityClass} py-2 px-3 mb-2" style="font-size: 0.85em;">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="badge bg-${priorityClass}">${suggestion.priority}</span>
+                                <span class="badge bg-info"><i class="${icon} me-1"></i>${suggestion.type}</span>
+                            </div>
+                            <div class="mb-1"><strong>${suggestion.title}</strong></div>
+                            <div class="mb-1 small">${suggestion.description}</div>
+                            <div class="mb-1 small"><strong>Action:</strong> ${suggestion.action}</div>
+                            <div class="mb-1 small"><strong>Estimated Improvement:</strong> ${suggestion.estimated_improvement}</div>
+                            ${suggestion.sql_example ? `
+                                <div class="mt-2">
+                                    <button class="btn btn-sm btn-outline-primary" onclick="copyToClipboard(\`${suggestion.sql_example.replace(/`/g, '\\`')}\`)">
+                                        <i class="fas fa-copy me-1"></i>Copy SQL
+                                    </button>
+                                    <pre class="mt-1 small text-muted" style="font-size: 0.75em; max-height: 100px; overflow-y: auto;">${suggestion.sql_example}</pre>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    } else {
+        html += '<div class="alert alert-success"><i class="fas fa-check-circle me-2"></i>No auto-tuning recommendations needed at this time.</div>';
+    }
+    
+    container.innerHTML = html;
+}
+
+// Initialize charts when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('DOM Content Loaded - Initializing ML Dashboard');
+    
+    // Load new charts with error handling
+    setTimeout(() => {
+        try {
+            loadSessionConnectionForecast();
+        } catch (error) {
+            console.log('Session connection forecast not available:', error);
+        }
+        
+
+        
+        try {
+            loadMLRecommendations();
+        } catch (error) {
+            console.log('ML recommendations not available:', error);
+        }
+        
+        // Try to load advanced predictions if controls exist
+        try {
+            if (document.getElementById('aiMetricSelect') && document.getElementById('forecastHours')) {
+                loadAdvancedPredictions();
+            }
+        } catch (error) {
+            console.log('Advanced predictions not available:', error);
+        }
+    }, 1000);
+});
+</script>
+{% endblock %} 

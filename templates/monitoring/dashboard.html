@@ -1,0 +1,767 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Dashboard - ActMon{% endblock %}
+
+{% block extra_css %}
+<style>
+    .metric-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    
+    .status-normal { border-left-color: #28a745; }
+    .status-warning { border-left-color: #ffc107; }
+    .status-critical { border-left-color: #dc3545; }
+    
+    .trend-filter {
+        background: #f8f9fa;
+        border-radius: 6px;
+        padding: 8px;
+        margin-bottom: 12px;
+    }
+    
+    .status-summary-card {
+        text-align: center;
+        padding: 8px;
+        border-radius: 4px;
+        margin-bottom: 4px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        cursor: pointer;
+        min-height: 60px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+    
+    .status-summary-card:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    .status-summary-card .number {
+        font-size: 1.4rem;
+        font-weight: bold;
+        margin-bottom: 1px;
+        color: inherit;
+        line-height: 1;
+    }
+    
+    .status-summary-card .label {
+        font-size: 0.65rem;
+        color: inherit;
+        text-transform: uppercase;
+        letter-spacing: 0.2px;
+        font-weight: 500;
+        line-height: 1;
+    }
+    
+    .status-summary-card small {
+        color: inherit;
+        opacity: 0.8;
+        font-size: 0.6rem;
+        line-height: 1;
+    }
+    
+    .instance-table th {
+        background-color: #f8f9fa !important;
+        border-top: none !important;
+        font-weight: 600 !important;
+        text-transform: uppercase !important;
+        font-size: 0.7rem !important;
+        letter-spacing: 0.3px !important;
+        color: #495057 !important;
+        padding: 8px 6px !important;
+        border-bottom: 2px solid #dee2e6 !important;
+        text-shadow: none !important;
+    }
+    
+    .instance-table td {
+        padding: 6px 8px !important;
+        font-size: 0.85rem;
+    }
+    
+    .status-indicator {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        display: inline-block;
+        margin-right: 5px;
+    }
+    
+    .status-on { background-color: #28a745; }
+    .status-off { background-color: #dc3545; }
+    .status-normal { background-color: #28a745; }
+    .status-warning { background-color: #ffc107; }
+    .status-critical { background-color: #dc3545; }
+    
+    .wait-time-item {
+        padding: 4px 6px;
+        border-left: 2px solid #007bff;
+        background: #f8f9fa;
+        margin-bottom: 3px;
+        border-radius: 0 3px 3px 0;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        cursor: pointer;
+    }
+    
+    .wait-time-item:hover {
+        transform: translateX(2px);
+        box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+        background: #e9ecef;
+    }
+    
+    .wait-time-item .server-name {
+        font-weight: bold;
+        color: #495057;
+        font-size: 0.8rem;
+        line-height: 1.2;
+    }
+    
+    .wait-time-item .wait-time {
+        font-size: 0.9rem;
+        font-weight: bold;
+        color: #dc3545;
+        line-height: 1.2;
+    }
+    .instance-table tbody tr.clickable-row { cursor: pointer; transition: background 0.15s; }
+    .instance-table tbody tr.clickable-row:hover { background: #f0f8ff; }
+    
+    /* Additional styling to ensure table headers are visible */
+    .instance-table thead th {
+        color: #495057 !important;
+        font-weight: 600 !important;
+        background-color: #e9ecef !important;
+        border-bottom: 2px solid #dee2e6 !important;
+    }
+    
+    /* Wait time filtering styles */
+    #highest-wait-instances,
+    #trending-up-instances,
+    #trending-down-instances {
+        transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    
+    #highest-wait-instances.hidden,
+    #trending-up-instances.hidden,
+    #trending-down-instances.hidden {
+        opacity: 0;
+        transform: translateY(10px);
+        pointer-events: none;
+    }
+    
+    /* Compact card headers */
+    .card-header {
+        padding: 8px 15px !important;
+    }
+    
+    .card-header h6 {
+        font-size: 0.9rem;
+        margin: 0;
+    }
+    
+    .card-body {
+        padding: 12px 15px !important;
+    }
+    
+    /* Compact page header */
+    .page-header h1 {
+        font-size: 1.5rem !important;
+        margin-bottom: 4px !important;
+    }
+    
+    .page-header p {
+        font-size: 0.85rem;
+        margin-bottom: 2px !important;
+    }
+    
+    .page-header small {
+        font-size: 0.75rem;
+    }
+    
+    /* Compact section headers */
+    .section-header h6 {
+        font-size: 0.85rem;
+        margin-bottom: 8px !important;
+    }
+    
+    /* Reduce margins between sections */
+    .row.mb-4 {
+        margin-bottom: 1rem !important;
+    }
+    
+    /* Compact wait time items */
+    .wait-time-item {
+        padding: 6px 8px;
+        margin-bottom: 6px;
+    }
+    
+    .wait-time-item .server-name {
+        font-size: 0.9rem;
+    }
+    
+    .wait-time-item .wait-time {
+        font-size: 1rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center page-header">
+                <div>
+                    <h1 class="h4 mb-0 text-gray-800">
+                        <i class="fas fa-tachometer-alt me-2"></i>Database Monitoring Dashboard
+                    </h1>
+                    <p class="text-muted mb-0">Comprehensive database performance monitoring and analysis</p>
+                    <small class="text-muted">
+                        Last updated: <span id="lastUpdated"></span>
+                        <span class="ms-2" id="refreshIndicator" style="display: none;">
+                            <i class="fas fa-sync-alt fa-spin text-primary"></i>
+                        </span>
+                    </small>
+                </div>
+                <div>
+                    <button class="btn btn-primary btn-sm me-2" onclick="refreshData()">
+                        <i class="fas fa-sync-alt me-1"></i>Refresh
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm me-2" onclick="toggleAutoRefresh()" id="autoRefreshBtn">
+                        <i class="fas fa-pause me-1"></i>Pause Auto-refresh
+                    </button>
+                    <a href="{% url 'database_monitoring:server_list' %}" class="btn btn-outline-primary me-2">
+                        <i class="fas fa-server me-2"></i>Database Servers
+                    </a>
+                    <a href="/alerts/" class="btn btn-outline-warning me-2">
+                        <i class="fas fa-exclamation-triangle me-2"></i>System Alerts
+                    </a>
+                    <a href="/database/alerts/" class="btn btn-outline-danger">
+                        <i class="fas fa-exclamation-circle me-2"></i>Database Alerts
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 1: Wait Time Analysis -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-2">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-clock me-2"></i>Wait Time Analysis
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <!-- Trend Filter -->
+                    <div class="trend-filter">
+                        <div class="btn-group" role="group">
+                            <button type="button" class="btn btn-primary active" onclick="filterWaitTime('all')">
+                                <i class="fas fa-list me-1"></i>All Instances
+                            </button>
+                            <button type="button" class="btn btn-outline-success" onclick="filterWaitTime('trending_up')">
+                                <i class="fas fa-arrow-up me-1"></i>Trending Up
+                            </button>
+                            <button type="button" class="btn btn-outline-danger" onclick="filterWaitTime('trending_down')">
+                                <i class="fas fa-arrow-down me-1"></i>Trending Down
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <!-- Highest Wait Time Instances -->
+                        <div class="col-md-6">
+                            <h6 class="text-primary mb-2">
+                                <i class="fas fa-exclamation-triangle me-1"></i>Highest Wait Time
+                            </h6>
+                            <div id="highest-wait-instances">
+                                {% if wait_time_data.highest_wait_instances %}
+                                    {% for instance in wait_time_data.highest_wait_instances %}
+                                    <a href="{% url 'database_monitoring:server_list' %}?filter=wait_time&server={{ instance.server_name }}" class="text-decoration-none">
+                                        <div class="wait-time-item">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <div class="server-name">{{ instance.server_name }}</div>
+                                                    <small class="text-muted">{{ instance.database_name }}</small>
+                                                </div>
+                                                <div class="wait-time">{{ instance.avg_wait_time|floatformat:1 }}ms</div>
+                                            </div>
+                                        </div>
+                                    </a>
+                                    {% endfor %}
+                                {% else %}
+                                    <div class="text-center text-muted py-1">
+                                        <small><i class="fas fa-info-circle me-1"></i>No wait time data available</small>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <!-- Trending Up Instances -->
+                        <div class="col-md-6">
+                            <h6 class="text-success mb-2">
+                                <i class="fas fa-arrow-up me-1"></i>Trending Up
+                            </h6>
+                            <div id="trending-up-instances">
+                                {% if wait_time_data.trending_up_instances %}
+                                    {% for instance in wait_time_data.trending_up_instances %}
+                                    <a href="{% url 'database_monitoring:server_list' %}?filter=trending_up&server={{ instance.server_name }}" class="text-decoration-none">
+                                        <div class="wait-time-item" style="border-left-color: #28a745;">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <div class="server-name">{{ instance.server_name }}</div>
+                                                    <small class="text-muted">{{ instance.database_name }}</small>
+                                                </div>
+                                                <div class="wait-time">{{ instance.avg_wait_time|floatformat:1 }}ms</div>
+                                            </div>
+                                        </div>
+                                    </a>
+                                    {% endfor %}
+                                {% else %}
+                                    <div class="text-center text-muted py-1">
+                                        <small><i class="fas fa-info-circle me-1"></i>No trending data available</small>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Trending Down Instances Row -->
+                    <div class="row mt-2">
+                        <div class="col-md-6">
+                            <h6 class="text-danger mb-2">
+                                <i class="fas fa-arrow-down me-1"></i>Trending Down
+                            </h6>
+                            <div id="trending-down-instances" style="display: none;">
+                                {% if wait_time_data.trending_down_instances %}
+                                    {% for instance in wait_time_data.trending_down_instances %}
+                                    <a href="{% url 'database_monitoring:server_list' %}?filter=trending_down&server={{ instance.server_name }}" class="text-decoration-none">
+                                        <div class="wait-time-item" style="border-left-color: #dc3545;">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <div class="server-name">{{ instance.server_name }}</div>
+                                                    <small class="text-muted">{{ instance.database_name }}</small>
+                                                </div>
+                                                <div class="wait-time">{{ instance.avg_wait_time|floatformat:1 }}ms</div>
+                                            </div>
+                                        </div>
+                                    </a>
+                                    {% endfor %}
+                                {% else %}
+                                    <div class="text-center text-muted py-1">
+                                        <small><i class="fas fa-info-circle me-1"></i>No trending down data available</small>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 2: Status Summary -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-2">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-chart-pie me-2"></i>Status Summary
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <a href="{% url 'database_monitoring:server_list' %}" class="text-decoration-none">
+                                <div class="status-summary-card bg-primary text-white">
+                                    <div class="number">{{ status_summary.monitoring }}</div>
+                                    <div class="label">Monitoring</div>
+                                    <small>Total Instances</small>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <div class="status-summary-card {% if status_summary.wait_time == 0 %}bg-success{% elif status_summary.wait_time < 3 %}bg-warning{% else %}bg-danger{% endif %} text-white" 
+                                 style="cursor: pointer;" onclick="navigateToIssueServers('wait_time')">
+                                <div class="number">{{ status_summary.wait_time }}</div>
+                                <div class="label">Wait Time</div>
+                                <small>Issue Instances</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <div class="status-summary-card {% if status_summary.tuning == 0 %}bg-success{% elif status_summary.tuning < 3 %}bg-warning{% else %}bg-danger{% endif %} text-white"
+                                 style="cursor: pointer;" onclick="navigateToIssueServers('tuning')">
+                                <div class="number">{{ status_summary.tuning }}</div>
+                                <div class="label">Tuning</div>
+                                <small>Issue Specific</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <div class="status-summary-card {% if status_summary.cpu == 0 %}bg-success{% elif status_summary.cpu < 3 %}bg-warning{% else %}bg-danger{% endif %} text-white"
+                                 style="cursor: pointer;" onclick="navigateToIssueServers('cpu')">
+                                <div class="number">{{ status_summary.cpu }}</div>
+                                <div class="label">CPU</div>
+                                <small>Issue Specific</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <div class="status-summary-card {% if status_summary.memory == 0 %}bg-success{% elif status_summary.memory < 3 %}bg-warning{% else %}bg-danger{% endif %} text-white"
+                                 style="cursor: pointer;" onclick="navigateToIssueServers('memory')">
+                                <div class="number">{{ status_summary.memory }}</div>
+                                <div class="label">Memory</div>
+                                <small>Issue Specific</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <div class="status-summary-card {% if status_summary.disk == 0 %}bg-success{% elif status_summary.disk < 3 %}bg-warning{% else %}bg-danger{% endif %} text-white"
+                                 style="cursor: pointer;" onclick="navigateToIssueServers('disk')">
+                                <div class="number">{{ status_summary.disk }}</div>
+                                <div class="label">Disk</div>
+                                <small>Issue Specific</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2 col-sm-4 col-6 mb-2">
+                            <div class="status-summary-card {% if status_summary.session == 0 %}bg-success{% elif status_summary.session < 3 %}bg-warning{% else %}bg-danger{% endif %} text-white"
+                                 style="cursor: pointer;" onclick="navigateToIssueServers('session')">
+                                <div class="number">{{ status_summary.session }}</div>
+                                <div class="label">Session</div>
+                                <small>Issue Specific</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 3: Registered Instances -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-2">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-server me-2"></i>Registered Instances
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover instance-table">
+                            <thead>
+                                <tr>
+                                    <th>Monitor</th>
+                                    <th>Database Instance</th>
+                                    <th>Tuning</th>
+                                    <th>CPU</th>
+                                    <th>Memory</th>
+                                    <th>Disk</th>
+                                    <th>Session</th>
+                                    <th>Alert Type</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for instance in registered_instances %}
+                                <tr class="clickable-row" data-url="{% url 'database_monitoring:sqlserver_detail' instance.server.id %}">
+                                    <td>
+                                        <span class="status-indicator status-{{ instance.monitor }}"></span>
+                                        {{ instance.monitor|title }}
+                                    </td>
+                                    <td>
+                                        <a href="{% url 'database_monitoring:detailed_instance' instance.server.id %}" class="text-decoration-none fw-bold">
+                                            {{ instance.database_name }}
+                                        </a>
+                                    </td>
+                                    <td>
+                                        {% if instance.tuning != 'None' %}
+                                            <span class="badge bg-warning">{{ instance.tuning }}</span>
+                                        {% else %}
+                                            <span class="text-muted">None</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="badge {% if instance.cpu == 'critical' %}bg-danger{% elif instance.cpu == 'warning' %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                                            {% if instance.cpu == 'critical' %}Critical{% elif instance.cpu == 'warning' %}Warning{% else %}Normal{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="badge {% if instance.memory == 'critical' %}bg-danger{% elif instance.memory == 'warning' %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                                            {% if instance.memory == 'critical' %}Critical{% elif instance.memory == 'warning' %}Warning{% else %}Normal{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="badge {% if instance.disk == 'critical' %}bg-danger{% elif instance.disk == 'warning' %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                                            {% if instance.disk == 'critical' %}Critical{% elif instance.disk == 'warning' %}Warning{% else %}Normal{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="badge {% if instance.session == 'critical' %}bg-danger{% elif instance.session == 'warning' %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                                            {% if instance.session == 'critical' %}Critical{% elif instance.session == 'warning' %}Warning{% else %}Normal{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        {% if instance.alert_type != 'None' %}
+                                            {% if instance.alert_type == 'Critical' %}
+                                                <span class="badge bg-danger">{{ instance.alert_type }}</span>
+                                            {% elif instance.alert_type == 'High' %}
+                                                <span class="badge bg-warning text-dark">{{ instance.alert_type }}</span>
+                                            {% else %}
+                                                <span class="badge bg-info">{{ instance.alert_type }}</span>
+                                            {% endif %}
+                                        {% else %}
+                                            <span class="text-muted">None</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="8" class="text-center text-muted py-4">
+                                        <i class="fas fa-info-circle fa-2x mb-2"></i>
+                                        <p>No registered instances found</p>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{ status_summary.servers_with_issues_json|json_script:"servers-with-issues" }}
+<script>
+// Generate server issue data from Django template  
+window.serversWithIssues = JSON.parse(document.getElementById('servers-with-issues').textContent);
+</script>
+
+<script>
+function filterWaitTime(filterType) {
+    // Update active button
+    document.querySelectorAll('.trend-filter .btn').forEach(btn => {
+        btn.classList.remove('active', 'btn-primary');
+        btn.classList.add('btn-outline-primary');
+    });
+    event.target.classList.remove('btn-outline-primary');
+    event.target.classList.add('active', 'btn-primary');
+    
+    // Get the container sections
+    const highestWaitSection = document.getElementById('highest-wait-instances');
+    const trendingUpSection = document.getElementById('trending-up-instances');
+    const trendingDownSection = document.getElementById('trending-down-instances');
+    
+    // Hide all sections first
+    if (highestWaitSection) highestWaitSection.style.display = 'none';
+    if (trendingUpSection) trendingUpSection.style.display = 'none';
+    if (trendingDownSection) trendingDownSection.style.display = 'none';
+    
+    // Show the appropriate section based on filter
+    switch(filterType) {
+        case 'all':
+            if (highestWaitSection) highestWaitSection.style.display = 'block';
+            if (trendingUpSection) trendingUpSection.style.display = 'block';
+            if (trendingDownSection) trendingDownSection.style.display = 'block';
+            break;
+        case 'trending_up':
+            if (trendingUpSection) trendingUpSection.style.display = 'block';
+            break;
+        case 'trending_down':
+            if (trendingDownSection) trendingDownSection.style.display = 'block';
+            break;
+        default:
+            // Show only highest wait by default
+            if (highestWaitSection) highestWaitSection.style.display = 'block';
+    }
+    
+    console.log('Filtering by:', filterType);
+}
+
+// Auto-refresh functionality
+let autoRefreshInterval;
+let isAutoRefreshActive = true;
+
+function toggleAutoRefresh() {
+    const btn = document.getElementById('autoRefreshBtn');
+    if (!btn) return;
+    
+    if (isAutoRefreshActive) {
+        clearInterval(autoRefreshInterval);
+        btn.innerHTML = '<i class="fas fa-play me-1"></i>Start Auto-refresh';
+        btn.classList.remove('btn-outline-secondary');
+        btn.classList.add('btn-outline-success');
+        isAutoRefreshActive = false;
+    } else {
+        startAutoRefresh();
+        btn.innerHTML = '<i class="fas fa-pause me-1"></i>Pause Auto-refresh';
+        btn.classList.remove('btn-outline-success');
+        btn.classList.add('btn-outline-secondary');
+        isAutoRefreshActive = true;
+    }
+}
+
+function startAutoRefresh() {
+    autoRefreshInterval = setInterval(() => {
+        location.reload();
+    }, 30000); // Refresh every 30 seconds
+}
+
+function refreshData() {
+    const indicator = document.getElementById('refreshIndicator');
+    if (indicator) {
+        indicator.style.display = 'inline';
+    }
+    
+    setTimeout(() => {
+        location.reload();
+    }, 1000);
+}
+
+// Server issue data from backend (generated by Django template)
+const serversWithIssues = window.serversWithIssues;
+
+// Simple notification function
+function showNotification(message, type = 'info') {
+    alert(message); // Simple fallback - can be enhanced later
+}
+
+// Navigate to issue servers function
+function navigateToIssueServers(issueType) {
+    console.log('Navigating to issue servers for:', issueType);
+    const servers = serversWithIssues[issueType];
+    
+    console.log('Servers with issues:', servers);
+    
+    if (!servers || servers.length === 0) {
+        alert('No servers with ' + issueType + ' issues found');
+        return;
+    }
+    
+    if (servers.length === 1) {
+        // Single server - go directly to its detail page
+        console.log('Single server, navigating to:', servers[0]);
+        window.location.href = `/database/sqlserver/${servers[0].id}/`;
+    } else if (servers.length <= 8) {
+        // Few to moderate servers - try to show selection modal, with fallback
+        console.log(`Multiple servers (${servers.length}), showing selection modal`);
+        try {
+            showServerSelection(servers, issueType);
+        } catch (error) {
+            console.error('Modal failed, using fallback:', error);
+            // Fallback: redirect directly to server list
+            console.log('Modal fallback: redirecting to server list');
+            window.location.href = `/database/servers/?filter=${issueType}_issues`;
+        }
+    } else {
+        // Many servers - go directly to filtered server list
+        console.log('Many servers (>8), going directly to filtered list');
+        console.log(`Redirecting to filtered server list for ${servers.length} servers`);
+        window.location.href = `/database/servers/?filter=${issueType}_issues`;
+    }
+}
+
+// Show server selection modal for multiple servers
+function showServerSelection(servers, issueType) {
+    console.log('Creating modal for servers:', servers);
+    
+    // Check if Bootstrap is available
+    if (typeof bootstrap === 'undefined') {
+        console.warn('Bootstrap not available, using fallback');
+        throw new Error('Bootstrap not available');
+    }
+    
+    const modalHtml = `
+        <div class="modal fade" id="serverSelectionModal" tabindex="-1" aria-labelledby="serverSelectionModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="serverSelectionModalLabel">
+                            <i class="fas fa-exclamation-triangle text-${issueType === 'memory' ? 'warning' : issueType === 'cpu' ? 'danger' : 'info'} me-2"></i>
+                            Select Server with ${issueType.charAt(0).toUpperCase() + issueType.slice(1)} Issues
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-3">
+                            <strong>Found ${servers.length} server${servers.length > 1 ? 's' : ''}</strong> with ${issueType} issues. 
+                            Select one to view details:
+                        </p>
+                        <div class="list-group" style="max-height: 400px; overflow-y: auto;">
+                            ${servers.map((server, index) => `
+                                <a href="/database/sqlserver/${server.id}/" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <i class="fas fa-server me-2 text-primary"></i>
+                                        <strong>${server.name}</strong>
+                                        <small class="text-muted d-block">Server ID: ${server.id}</small>
+                                    </div>
+                                    <span class="badge bg-${issueType === 'memory' ? 'warning' : issueType === 'cpu' ? 'danger' : 'info'} rounded-pill">
+                                        ${issueType} issue
+                                    </span>
+                                </a>
+                            `).join('')}
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                            <i class="fas fa-times me-1"></i>Cancel
+                        </button>
+                        <a href="/database/servers/?filter=${issueType}_issues" class="btn btn-primary">
+                            <i class="fas fa-list me-1"></i>View All ${servers.length} Servers
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Remove existing modal if any
+    const existingModal = document.getElementById('serverSelectionModal');
+    if (existingModal) {
+        existingModal.remove();
+    }
+    
+    // Add modal to DOM
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    
+    // Show modal
+    const modalElement = document.getElementById('serverSelectionModal');
+    const modal = new bootstrap.Modal(modalElement);
+    
+    console.log('Showing modal...');
+    modal.show();
+    
+    // Clean up when modal is hidden
+    modalElement.addEventListener('hidden.bs.modal', function() {
+        console.log('Modal hidden, cleaning up');
+        this.remove();
+    });
+}
+
+// Initialize auto-refresh
+document.addEventListener('DOMContentLoaded', function() {
+    startAutoRefresh();
+    
+    // Update last updated time
+    const lastUpdatedElement = document.getElementById('lastUpdated');
+    if (lastUpdatedElement) {
+        const now = new Date();
+        lastUpdatedElement.textContent = now.toLocaleString();
+    }
+    
+    // Handle clickable rows
+    document.querySelectorAll('.clickable-row').forEach(row => {
+        row.addEventListener('click', function() {
+            const url = this.getAttribute('data-url');
+            if (url) {
+                window.location.href = url;
+            }
+        });
+    });
+});
+</script>
+{% endblock %} 

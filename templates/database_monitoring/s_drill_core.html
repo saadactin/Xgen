@@ -1,0 +1,387 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}SQL Hash Drill-Down - {{ server.hostname }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .sql-text {
+        background-color: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        padding: 15px;
+        font-family: 'Courier New', monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        max-height: 300px;
+        overflow-y: auto;
+    }
+    
+    .query-plan {
+        background-color: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        padding: 15px;
+        font-family: 'Courier New', monospace;
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        max-height: 400px;
+        overflow-y: auto;
+    }
+    
+    .metric-card {
+        border-left: 4px solid #007bff;
+        background-color: #f8f9fa;
+    }
+    
+    .wait-time-high {
+        border-left-color: #dc3545;
+        background-color: #fff5f5;
+    }
+    
+    .wait-time-medium {
+        border-left-color: #ffc107;
+        background-color: #fffbf0;
+    }
+    
+    .wait-time-low {
+        border-left-color: #28a745;
+        background-color: #f0fff4;
+    }
+    
+    .back-button {
+        position: sticky;
+        top: 20px;
+        z-index: 1000;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Back Button -->
+    <div class="back-button mb-3">
+        <a href="{% url 'database_monitoring:detailed_instance' server.id %}" class="btn btn-outline-secondary">
+            <i class="fas fa-arrow-left me-2"></i>Back to SQL Hash Monitor
+        </a>
+    </div>
+
+    <!-- Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="mb-1">
+                        <i class="fas fa-database me-2"></i>SQL Hash Drill-Down
+                    </h2>
+                    <p class="text-muted mb-0">
+                        Server: <strong>{{ server.hostname }}</strong> | 
+                        SQL Hash: <code>{{ sql_hash }}</code>
+                    </p>
+                </div>
+                <div class="text-end">
+                    <span class="badge bg-primary fs-6">{{ server.database_type }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Spinner -->
+    <div id="loading-spinner" class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <p class="mt-3 text-muted">Loading SQL hash details...</p>
+    </div>
+
+    <!-- Error Message -->
+    <div id="error-message" class="alert alert-danger" style="display: none;">
+        <i class="fas fa-exclamation-triangle me-2"></i>
+        <span id="error-text"></span>
+    </div>
+
+    <!-- Main Content -->
+    <div id="main-content" style="display: none;">
+        <!-- Summary Cards -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card metric-card">
+                    <div class="card-body text-center">
+                        <h5 class="card-title text-muted">Total Sessions</h5>
+                        <h3 class="text-primary" id="total-sessions">-</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card metric-card">
+                    <div class="card-body text-center">
+                        <h5 class="card-title text-muted">Total Wait Time</h5>
+                        <h3 class="text-warning" id="total-wait-time">-</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card metric-card">
+                    <div class="card-body text-center">
+                        <h5 class="card-title text-muted">Avg Wait Time</h5>
+                        <h3 class="text-info" id="avg-wait-time">-</h3>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card metric-card">
+                    <div class="card-body text-center">
+                        <h5 class="card-title text-muted">Total CPU Time</h5>
+                        <h3 class="text-success" id="total-cpu-time">-</h3>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Detailed Information -->
+        <div class="row">
+            <!-- Session Details -->
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-list me-2"></i>Session Details
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover" id="sessions-table">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>Database</th>
+                                        <th>Wait Time (ms)</th>
+                                        <th>total_cpu_time_ms</th>
+                                        <th>Memory Usage</th>
+                                        <th>Blocking</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sessions-tbody">
+                                    <!-- Data will be populated by JavaScript -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SQL Text and Query Plan -->
+            <div class="col-lg-4">
+                <div class="card mb-3">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-code me-2"></i>SQL Text
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div id="sql-text-container" class="sql-text">
+                            <em class="text-muted">Loading SQL text...</em>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-sitemap me-2"></i>Query Plan
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div id="query-plan-container" class="query-plan">
+                            <em class="text-muted">Loading query plan...</em>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Global variables
+const serverId = '{{ server.id }}';
+const sqlHash = '{{ sql_hash }}';
+
+// Initialize page
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('🔍 Initializing SQL Hash Drill-Down page');
+    console.log('🔍 Server ID:', serverId);
+    console.log('🔍 SQL Hash:', sqlHash);
+    
+    loadSqlHashDetails();
+});
+
+function loadSqlHashDetails() {
+    console.log('📡 Loading SQL hash details...');
+    
+    const url = `/database/sql-hash-details/${serverId}/${sqlHash}/?_t=${Date.now()}`;
+    console.log('🔍 Fetching from URL:', url);
+    
+    fetch(url)
+        .then(response => {
+            console.log('📡 Response status:', response.status);
+            return response.json();
+        })
+        .then(data => {
+            console.log('📊 Received data:', data);
+            
+            if (data.success) {
+                displaySqlHashDetails(data);
+            } else {
+                showError(data.error || 'Failed to load SQL hash details');
+            }
+        })
+        .catch(error => {
+            console.error('❌ Error loading SQL hash details:', error);
+            showError('Failed to load SQL hash details: ' + error.message);
+        });
+}
+
+function displaySqlHashDetails(data) {
+    console.log('📋 Displaying SQL hash details...');
+    
+    // Hide loading spinner
+    document.getElementById('loading-spinner').style.display = 'none';
+    
+    // Show main content
+    document.getElementById('main-content').style.display = 'block';
+    
+    // Update summary cards
+    updateSummaryCards(data.summary);
+    
+    // Update sessions table
+    updateSessionsTable(data.detailed_info);
+    
+    // Update SQL text
+    updateSqlText(data.sql_text);
+    
+    // Update query plan
+    updateQueryPlan(data.query_plan);
+}
+
+function updateSummaryCards(summary) {
+    console.log('📊 Updating summary cards:', summary);
+    
+    document.getElementById('total-sessions').textContent = summary.total_sessions || 0;
+    document.getElementById('total-wait-time').textContent = formatWaitTime(summary.total_wait_time_ms || 0);
+    document.getElementById('avg-wait-time').textContent = formatWaitTime(summary.avg_wait_time_ms || 0);
+    document.getElementById('total-cpu-time').textContent = formatWaitTime(summary.total_cpu_time || 0);
+}
+
+function updateSessionsTable(sessions) {
+    console.log('📋 Updating sessions table with', sessions.length, 'sessions');
+    
+    // Debug: Log the first session to see the data structure
+    if (sessions.length > 0) {
+        console.log('🔍 First session data structure:', sessions[0]);
+        console.log('🔍 CPU time field available:', 'cpu_time' in sessions[0]);
+        console.log('🔍 total_cpu_time_ms field available:', 'total_cpu_time_ms' in sessions[0]);
+        console.log('🔍 CPU time value:', sessions[0].cpu_time);
+        console.log('🔍 total_cpu_time_ms value:', sessions[0].total_cpu_time_ms);
+    }
+    
+    const tbody = document.getElementById('sessions-tbody');
+    tbody.innerHTML = '';
+    
+    if (sessions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No active sessions found</td></tr>';
+        return;
+    }
+    
+    sessions.forEach(session => {
+        const row = document.createElement('tr');
+        
+        // Determine wait time class
+        const waitTimeClass = getWaitTimeClass(session.total_wait_time_ms);
+        
+        row.innerHTML = `
+            <td><span class="badge bg-info">${session.database_name || 'system'}</span></td>
+            <td class="text-end ${waitTimeClass}">${formatWaitTime(session.total_wait_time_ms)}</td>
+            <td class="text-end">${formatWaitTime(session.cpu_time || session.total_cpu_time_ms || 0)}</td>
+            <td class="text-end">${formatMemoryUsage(session.memory_usage)}</td>
+            <td>${session.blocking_session_id ? `<code class="text-danger">${session.blocking_session_id}</code>` : '-'}</td>
+        `;
+        
+        tbody.appendChild(row);
+    });
+}
+
+function updateSqlText(sqlText) {
+    console.log('📝 Updating SQL text');
+    
+    const container = document.getElementById('sql-text-container');
+    if (sqlText && sqlText.trim()) {
+        container.textContent = sqlText;
+    } else {
+        container.innerHTML = '<em class="text-muted">No SQL text available</em>';
+    }
+}
+
+function updateQueryPlan(queryPlan) {
+    console.log('📋 Updating query plan');
+    
+    const container = document.getElementById('query-plan-container');
+    if (queryPlan && queryPlan.trim()) {
+        container.textContent = queryPlan;
+    } else {
+        container.innerHTML = '<em class="text-muted">No query plan available</em>';
+    }
+}
+
+function formatWaitTime(ms) {
+    if (!ms || ms === 0) return '0 ms';
+    
+    if (ms < 1000) {
+        return `${ms} ms`;
+    } else if (ms < 60000) {
+        return `${(ms / 1000).toFixed(2)} s`;
+    } else {
+        return `${(ms / 60000).toFixed(2)} min`;
+    }
+}
+
+function formatMemoryUsage(bytes) {
+    if (!bytes || bytes === 0) return '0 KB';
+    
+    const kb = bytes / 1024;
+    if (kb < 1024) {
+        return `${kb.toFixed(1)} KB`;
+    } else {
+        return `${(kb / 1024).toFixed(1)} MB`;
+    }
+}
+
+function getWaitTimeClass(waitTime) {
+    if (!waitTime) return '';
+    
+    if (waitTime > 10000) return 'wait-time-high';
+    if (waitTime > 1000) return 'wait-time-medium';
+    return 'wait-time-low';
+}
+
+function getStatusBadge(status) {
+    if (!status) return 'secondary';
+    
+    const statusLower = status.toLowerCase();
+    if (statusLower.includes('running')) return 'success';
+    if (statusLower.includes('waiting')) return 'warning';
+    if (statusLower.includes('sleeping')) return 'info';
+    if (statusLower.includes('suspended')) return 'danger';
+    return 'secondary';
+}
+
+function showError(message) {
+    console.error('❌ Error:', message);
+    
+    document.getElementById('loading-spinner').style.display = 'none';
+    document.getElementById('error-text').textContent = message;
+    document.getElementById('error-message').style.display = 'block';
+}
+</script>
+{% endblock %} 

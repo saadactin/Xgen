@@ -1,0 +1,42 @@
+[server]
+url = http://127.0.0.1:8000
+api_key = 
+verify_ssl = false
+
+[location]
+# Set your location ID (UUID) from the ERP monitoring dashboard
+id = a3aabf8a-4ba2-49ae-9123-e05252555c8e
+
+# Enable auto-location detection using IP geolocation
+# When enabled, the agent will automatically detect city, country, latitude, longitude
+auto_detect = true
+
+# Manual location settings (only used if auto_detect = false)
+name = Windows Agent
+city = 
+country = 
+latitude = 
+longitude = 
+
+[monitoring]
+check_interval_seconds = 30
+timeout_seconds = 15
+heartbeat_interval_seconds = 60
+max_retries = 3
+
+# Auto-location detection features:
+# 
+# ✅ Automatically detects your current location using IP geolocation
+# ✅ Uses multiple reliable services for redundancy:
+#    - ipapi.co
+#    - ipinfo.io  
+#    - ip-api.com
+# ✅ Updates config file with detected coordinates
+# ✅ Sets meaningful location name based on detected city
+# ✅ Falls back gracefully if geolocation fails
+# ✅ Logs public IP address and detected location
+#
+# Example detected location:
+# City: Mumbai, Country: India
+# Coordinates: 19.0760, 72.8777
+# Name: Agent - Mumbai, India 

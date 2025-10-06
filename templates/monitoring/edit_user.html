@@ -1,0 +1,174 @@
+{% extends 'base.html' %}
+{% load crispy_forms_tags %}
+
+{% block title %}Edit User - ActMon{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="mb-0">
+                        <i class="fas fa-user-edit me-2"></i>Edit User
+                    </h2>
+                    <p class="text-muted mb-0">Modify user details and permissions</p>
+                </div>
+                <div>
+                    <a href="{% url 'user_management' %}" class="btn btn-outline-secondary">
+                        <i class="fas fa-arrow-left me-1"></i>Back to Users
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-user me-2"></i>User Information
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% crispy form %}
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-info-circle me-2"></i>User Details
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <dl class="row">
+                        <dt class="col-sm-5">Username:</dt>
+                        <dd class="col-sm-7">{{ user_to_edit.username }}</dd>
+                        
+                        <dt class="col-sm-5">Date Joined:</dt>
+                        <dd class="col-sm-7">{{ user_to_edit.created_at|date:"M d, Y" }}</dd>
+                        
+                        <dt class="col-sm-5">Last Login:</dt>
+                        <dd class="col-sm-7">
+                            {% if user_to_edit.last_login %}
+                                {{ user_to_edit.last_login|timesince }} ago
+                            {% else %}
+                                Never
+                            {% endif %}
+                        </dd>
+                        
+                        <dt class="col-sm-5">Status:</dt>
+                        <dd class="col-sm-7">
+                            {% if user_to_edit.is_active %}
+                                <span class="badge bg-success">Active</span>
+                            {% else %}
+                                <span class="badge bg-danger">Inactive</span>
+                            {% endif %}
+                            {% if user_to_edit.is_active_session %}
+                                <span class="badge bg-info ms-1">Online</span>
+                            {% endif %}
+                        </dd>
+                        
+                        <dt class="col-sm-5">Permissions:</dt>
+                        <dd class="col-sm-7">
+                            {% if user_to_edit.is_superuser %}
+                                <span class="badge bg-danger">Superuser</span>
+                            {% endif %}
+                            {% if user_to_edit.is_staff %}
+                                <span class="badge bg-warning">Staff</span>
+                            {% endif %}
+                        </dd>
+                    </dl>
+                </div>
+            </div>
+            
+            <!-- Permission Overview -->
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-shield-alt me-2"></i>Role Permissions
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="permission-list">
+                        {% if user_to_edit.role == 'admin' %}
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Full system access
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                User management
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                System administration
+                            </div>
+                        {% elif user_to_edit.role == 'database_admin' %}
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Database administration
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Monitoring access
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                User management
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Alert acknowledgment
+                            </div>
+                        {% elif user_to_edit.role == 'manager' %}
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                User management
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Monitoring access
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Alert acknowledgment
+                            </div>
+                        {% elif user_to_edit.role == 'operator' %}
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Monitoring access
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Alert acknowledgment
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-times text-danger me-2"></i>
+                                User management
+                            </div>
+                        {% else %}
+                            <div class="permission-item">
+                                <i class="fas fa-check text-success me-2"></i>
+                                Read-only access
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-times text-danger me-2"></i>
+                                Alert acknowledgment
+                            </div>
+                            <div class="permission-item">
+                                <i class="fas fa-times text-danger me-2"></i>
+                                User management
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %} 

@@ -1,0 +1,18 @@
+[server]
+url = http://your-actmon-server:8000
+api_key = 
+verify_ssl = true
+
+[location]
+id = your-location-uuid-here
+name = Mumbai Office
+city = Mumbai
+country = India
+latitude = 19.0760
+longitude = 72.8777
+
+[monitoring]
+check_interval_seconds = 60
+timeout_seconds = 30
+heartbeat_interval_seconds = 300
+max_retries = 3 

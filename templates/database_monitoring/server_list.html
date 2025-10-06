@@ -1,0 +1,262 @@
+{% extends 'base.html' %}
+
+{% block title %}Database Servers - Database Monitoring{% endblock %}
+
+{% block extra_css %}
+<style>
+    .server-card {
+        transition: transform 0.2s, box-shadow 0.2s;
+        border: 1px solid #dee2e6;
+    }
+    .server-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    .status-badge {
+        font-size: 0.75rem;
+    }
+    .filter-form {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-server me-2"></i>Database Servers
+                    </h1>
+                    <p class="text-muted mb-0">Manage and monitor your database infrastructure</p>
+                </div>
+                {% if user.has_admin_access %}
+                <div>
+                    <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-primary">
+                        <i class="fas fa-plus me-2"></i>Add Database Server
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Issue Filter Alert -->
+    {% if request.GET.filter %}
+    <div class="alert alert-info alert-dismissible fade show" role="alert">
+        <i class="fas fa-filter me-2"></i>
+        <strong>Filtered View:</strong> 
+        {% if request.GET.filter == 'memory_issues' %}
+            Showing servers with memory usage issues (>65%)
+        {% elif request.GET.filter == 'cpu_issues' %}
+            Showing servers with CPU usage issues (>80%)
+        {% elif request.GET.filter == 'disk_issues' %}
+            Showing servers with disk space issues (>85%)
+        {% elif request.GET.filter == 'session_issues' %}
+            Showing servers with session connection issues (>80%)
+        {% elif request.GET.filter == 'tuning_issues' %}
+            Showing servers with tuning issues (buffer cache <90%)
+        {% elif request.GET.filter == 'wait_time_issues' %}
+            Showing servers with wait time issues (offline)
+        {% else %}
+            Showing servers with {{ request.GET.filter }}
+        {% endif %}
+        <a href="{% url 'database_monitoring:server_list' %}" class="btn btn-sm btn-outline-secondary ms-2">
+            <i class="fas fa-times me-1"></i>Clear Filter
+        </a>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    <!-- Filters -->
+    <div class="filter-form">
+        <form method="GET" class="row g-3">
+            <div class="col-md-3">
+                <label for="search" class="form-label">Search</label>
+                <input type="text" class="form-control" id="search" name="search" 
+                       value="{{ current_filters.search }}" placeholder="Server name or hostname">
+            </div>
+            <div class="col-md-2">
+                <label for="status" class="form-label">Status</label>
+                <select class="form-select" id="status" name="status">
+                    <option value="">All Statuses</option>
+                    {% for value, label in status_choices %}
+                    <option value="{{ value }}" {% if current_filters.status == value %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label for="environment" class="form-label">Environment</label>
+                <select class="form-select" id="environment" name="environment">
+                    <option value="">All Environments</option>
+                    {% for value, label in environment_choices %}
+                    <option value="{{ value }}" {% if current_filters.environment == value %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label for="db_type" class="form-label">Database Type</label>
+                <select class="form-select" id="db_type" name="db_type">
+                    <option value="">All Types</option>
+                    {% for db_type in database_types %}
+                    <option value="{{ db_type.id }}" {% if current_filters.db_type == db_type.id|stringformat:"s" %}selected{% endif %}>
+                        {{ db_type.display_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">&nbsp;</label>
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn btn-outline-primary">
+                        <i class="fas fa-filter me-1"></i>Filter
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Server Grid -->
+    <div class="row">
+        {% for server in servers %}
+        <div class="col-xl-4 col-lg-6 col-md-6 mb-4">
+            <div class="card server-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0">
+                        <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" 
+                           class="text-decoration-none">
+                            {{ server.name }}
+                        </a>
+                    </h6>
+                    <span class="badge status-badge bg-{% if server.status == 'online' %}success{% elif server.status == 'offline' %}danger{% elif server.status == 'maintenance' %}warning{% else %}secondary{% endif %}">
+                        {{ server.get_status_display }}
+                    </span>
+                </div>
+                <div class="card-body">
+                    <div class="mb-2">
+                        <small class="text-muted">
+                            <i class="fas fa-network-wired me-1"></i>{{ server.hostname }}:{{ server.port }}
+                        </small>
+                    </div>
+                    <div class="mb-2">
+                        <small class="text-muted">
+                            <i class="fas fa-database me-1"></i>{{ server.database_type.display_name }}
+                        </small>
+                    </div>
+                    <div class="mb-2">
+                        <small class="text-muted">
+                            <i class="fas fa-tag me-1"></i>{{ server.get_environment_display }}
+                        </small>
+                    </div>
+                    {% if server.location %}
+                    <div class="mb-2">
+                        <small class="text-muted">
+                            <i class="fas fa-map-marker-alt me-1"></i>{{ server.location }}
+                        </small>
+                    </div>
+                    {% endif %}
+                    <div class="mb-3">
+                        <small class="text-muted">
+                            <i class="fas fa-table me-1"></i>{{ server.databases.count }} database{{ server.databases.count|pluralize }}
+                        </small>
+                    </div>
+                    
+                    {% if server.description %}
+                    <p class="card-text small text-muted">{{ server.description|truncatechars:80 }}</p>
+                    {% endif %}
+                </div>
+                <div class="card-footer bg-transparent">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div class="btn-group btn-group-sm" role="group">
+                            <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" 
+                               class="btn btn-outline-primary">
+                                <i class="fas fa-eye me-1"></i>View
+                            </a>
+                            {% if user.has_database_admin_access %}
+                            <div class="btn-group" role="group">
+                                <button type="button" class="btn btn-outline-info dropdown-toggle" data-bs-toggle="dropdown">
+                                    <i class="fas fa-search-plus me-1"></i>Drill Down
+                                </button>
+                                <ul class="dropdown-menu">
+                                    <li><a class="dropdown-item" href="{% url 'database_monitoring:performance_drill_down' server.id %}?metric=cpu&hours=1">
+                                        <i class="fas fa-microchip me-2"></i>CPU Analysis
+                                    </a></li>
+                                    <li><a class="dropdown-item" href="{% url 'database_monitoring:performance_drill_down' server.id %}?metric=memory&hours=1">
+                                        <i class="fas fa-memory me-2"></i>Memory Analysis
+                                    </a></li>
+                                    <li><a class="dropdown-item" href="{% url 'database_monitoring:performance_drill_down' server.id %}?metric=io&hours=1">
+                                        <i class="fas fa-hdd me-2"></i>I/O Analysis
+                                    </a></li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li><a class="dropdown-item" href="{% url 'database_monitoring:performance_drill_down' server.id %}?metric=cpu&hours=24">
+                                        <i class="fas fa-clock me-2"></i>24-Hour Overview
+                                    </a></li>
+                                </ul>
+                            </div>
+                            {% endif %}
+                            {% if user.has_admin_access or user in server.assigned_admins.all %}
+                            <a href="{% url 'database_monitoring:edit_server' server.id %}" 
+                               class="btn btn-outline-secondary">
+                                <i class="fas fa-edit me-1"></i>Edit
+                            </a>
+                            {% endif %}
+                        </div>
+                        <small class="text-muted">
+                            {% if server.last_monitored %}
+                                Last: {{ server.last_monitored|timesince }} ago
+                            {% else %}
+                                Never monitored
+                            {% endif %}
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12">
+            <div class="text-center py-5">
+                <i class="fas fa-server fa-4x text-muted mb-3"></i>
+                <h4 class="text-muted">No Database Servers Found</h4>
+                <p class="text-muted">
+                    {% if current_filters.search or current_filters.status or current_filters.environment or current_filters.db_type %}
+                        No servers match your current filters. Try adjusting your search criteria.
+                    {% else %}
+                        Start monitoring your database infrastructure by adding your first server.
+                    {% endif %}
+                </p>
+                {% if user.has_admin_access %}
+                <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-primary">
+                    <i class="fas fa-plus me-2"></i>Add Database Server
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Summary -->
+    {% if servers %}
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle me-2"></i>
+                Showing {{ servers.count }} server{{ servers.count|pluralize }} 
+                {% if current_filters.search or current_filters.status or current_filters.environment or current_filters.db_type %}
+                    matching your filters
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %} 

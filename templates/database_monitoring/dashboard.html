@@ -1,0 +1,435 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load monitoring_filters %}
+
+{% block title %}Database Monitoring Dashboard{% endblock %}
+
+{% block extra_css %}
+<style>
+    .metric-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    
+    .status-normal { border-left-color: #28a745; }
+    .status-warning { border-left-color: #ffc107; }
+    .status-critical { border-left-color: #dc3545; }
+    
+    .trend-filter {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 20px;
+    }
+    
+    .status-summary-card {
+        text-align: center;
+        padding: 20px;
+        border-radius: 8px;
+        margin-bottom: 15px;
+        background: white;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    .status-summary-card .number {
+        font-size: 2.5rem;
+        font-weight: bold;
+        margin-bottom: 5px;
+    }
+    
+    .status-summary-card .label {
+        font-size: 0.9rem;
+        color: #6c757d;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    
+    .instances-table {
+        background: white;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    .instances-table th {
+        background: #f8f9fa;
+        border: none;
+        font-weight: 600;
+        text-transform: uppercase;
+        font-size: 0.8rem;
+        letter-spacing: 0.5px;
+    }
+    
+    .instances-table td {
+        vertical-align: middle;
+        border: none;
+        border-bottom: 1px solid #dee2e6;
+    }
+    
+    .status-badge {
+        padding: 4px 8px;
+        border-radius: 12px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    
+    .status-on { background: #d4edda; color: #155724; }
+    .status-off { background: #f8d7da; color: #721c24; }
+    .status-normal { background: #d1ecf1; color: #0c5460; }
+    .status-warning { background: #fff3cd; color: #856404; }
+    .status-critical { background: #f8d7da; color: #721c24; }
+    
+    .wait-time-item {
+        background: white;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 10px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        border-left: 4px solid #007bff;
+    }
+    
+    .wait-time-item .server-name {
+        font-weight: 600;
+        color: #495057;
+        margin-bottom: 5px;
+    }
+    
+    .wait-time-item .database-name {
+        color: #6c757d;
+        font-size: 0.9rem;
+        margin-bottom: 8px;
+    }
+    
+    .wait-time-item .metrics {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    
+    .wait-time-item .metric {
+        text-align: center;
+    }
+    
+    .wait-time-item .metric-value {
+        font-size: 1.2rem;
+        font-weight: bold;
+        color: #dc3545;
+    }
+    
+    .wait-time-item .metric-label {
+        font-size: 0.75rem;
+        color: #6c757d;
+        text-transform: uppercase;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-database me-2"></i>Database Monitoring Dashboard
+                    </h1>
+                    <p class="text-muted mb-0">Comprehensive database performance monitoring and analysis</p>
+                </div>
+                <div>
+                    <a href="{% url 'database_monitoring:historical_dashboard' %}" class="btn btn-outline-info me-2">
+                        <i class="fas fa-chart-line me-2"></i>Historical Data
+                    </a>
+                    <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-primary">
+                        <i class="fas fa-plus me-2"></i>Add Server
+                    </a>
+                    <button class="btn btn-outline-secondary" onclick="location.reload()">
+                        <i class="fas fa-sync-alt me-2"></i>Refresh
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 1: Wait Time Analysis -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-clock me-2"></i>Wait Time Analysis
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <!-- Trend Filter -->
+                    <div class="trend-filter">
+                        <div class="btn-group" role="group">
+                            <button type="button" class="btn btn-outline-primary active" onclick="filterWaitTime('all')">
+                                <i class="fas fa-list me-1"></i>All Instances
+                            </button>
+                            <button type="button" class="btn btn-outline-success" onclick="filterWaitTime('trending-up')">
+                                <i class="fas fa-arrow-up me-1"></i>Trending Up
+                            </button>
+                            <button type="button" class="btn btn-outline-danger" onclick="filterWaitTime('trending-down')">
+                                <i class="fas fa-arrow-down me-1"></i>Trending Down
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Highest Wait Time Instances -->
+                    <div id="highest-wait-instances">
+                        <h6 class="mb-3">
+                            <i class="fas fa-exclamation-triangle me-2 text-warning"></i>
+                            Instances with Highest Wait Time
+                        </h6>
+                        {% if wait_time_data.highest_wait_instances %}
+                            {% for instance in wait_time_data.highest_wait_instances %}
+                            <div class="wait-time-item">
+                                <div class="server-name">{{ instance.server_name }}</div>
+                                <div class="database-name">{{ instance.database_name }}</div>
+                                <div class="metrics">
+                                    <div class="metric">
+                                        <div class="metric-value">{{ instance.total_wait_time|floatformat:0 }}</div>
+                                        <div class="metric-label">Total Wait (ms)</div>
+                                    </div>
+                                    <div class="metric">
+                                        <div class="metric-value">{{ instance.avg_wait_time|floatformat:1 }}</div>
+                                        <div class="metric-label">Avg Wait (ms)</div>
+                                    </div>
+                                    <div class="metric">
+                                        <div class="metric-value">{{ instance.wait_count }}</div>
+                                        <div class="metric-label">Wait Count</div>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle me-2"></i>
+                                No wait time data available for the selected time period.
+                            </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Trending Up Instances -->
+                    <div id="trending-up-instances" style="display: none;">
+                        <h6 class="mb-3">
+                            <i class="fas fa-arrow-up me-2 text-success"></i>
+                            Greatest Upward Wait Time Trends
+                        </h6>
+                        {% if wait_time_data.trending_up_instances %}
+                            {% for instance in wait_time_data.trending_up_instances %}
+                            <div class="wait-time-item">
+                                <div class="server-name">{{ instance.server_name }}</div>
+                                <div class="database-name">{{ instance.database_name }}</div>
+                                <div class="metrics">
+                                    <div class="metric">
+                                        <div class="metric-value">{{ instance.total_wait_time|floatformat:0 }}</div>
+                                        <div class="metric-label">Total Wait (ms)</div>
+                                    </div>
+                                    <div class="metric">
+                                        <div class="metric-value">{{ instance.avg_wait_time|floatformat:1 }}</div>
+                                        <div class="metric-label">Avg Wait (ms)</div>
+                                    </div>
+                                    <div class="metric">
+                                        <div class="metric-value">{{ instance.wait_count }}</div>
+                                        <div class="metric-label">Wait Count</div>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle me-2"></i>
+                                No trending data available.
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 2: Status Summary -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-pie me-2"></i>Status Summary
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-primary">{{ status_summary.monitoring }}</div>
+                                <div class="label">Monitoring</div>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-warning">{{ status_summary.wait_time }}</div>
+                                <div class="label">Wait Time</div>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-info">{{ status_summary.tuning }}</div>
+                                <div class="label">Tuning</div>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-danger">{{ status_summary.cpu }}</div>
+                                <div class="label">CPU</div>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-danger">{{ status_summary.memory }}</div>
+                                <div class="label">Memory</div>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-danger">{{ status_summary.disk }}</div>
+                                <div class="label">Disk</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row mt-3">
+                        <div class="col-md-2">
+                            <div class="status-summary-card">
+                                <div class="number text-danger">{{ status_summary.session }}</div>
+                                <div class="label">Session</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 3: Registered Instances -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-server me-2"></i>Registered Instances
+                    </h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0 instances-table">
+                            <thead>
+                                <tr>
+                                    <th>Monitor</th>
+                                    <th>Database Instance</th>
+                                    <th>Tuning</th>
+                                    <th>CPU</th>
+                                    <th>Memory</th>
+                                    <th>Disk</th>
+                                    <th>Session</th>
+                                    <th>Alert Type</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for instance in registered_instances %}
+                                <tr>
+                                    <td>
+                                        <span class="status-badge status-{{ instance.monitor }}">
+                                            {{ instance.monitor|title }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <strong>{{ instance.database_name }}</strong>
+                                        <br>
+                                        <small class="text-muted">{{ instance.server.hostname }}</small>
+                                    </td>
+                                    <td>
+                                        {% if instance.tuning != 'None' %}
+                                            <span class="badge bg-warning">{{ instance.tuning }}</span>
+                                        {% else %}
+                                            <span class="text-muted">None</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="status-badge status-{{ instance.cpu }}">
+                                            {{ instance.cpu|title }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="status-badge status-{{ instance.memory }}">
+                                            {{ instance.memory|title }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="status-badge status-{{ instance.disk }}">
+                                            {{ instance.disk|title }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="status-badge status-{{ instance.session }}">
+                                            {{ instance.session|title }}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        {% if instance.alert_type != 'None' %}
+                                            <span class="badge bg-{% if instance.alert_type == 'Critical' %}danger{% elif instance.alert_type == 'High' %}warning{% else %}info{% endif %}">
+                                                {{ instance.alert_type }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">None</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="8" class="text-center py-4">
+                                        <i class="fas fa-database fa-2x text-muted mb-2"></i>
+                                        <p class="text-muted">No database instances found.</p>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function filterWaitTime(filterType) {
+    // Update button states
+    document.querySelectorAll('.trend-filter .btn').forEach(btn => {
+        btn.classList.remove('active', 'btn-primary');
+        btn.classList.add('btn-outline-primary');
+    });
+    
+    event.target.classList.remove('btn-outline-primary');
+    event.target.classList.add('active', 'btn-primary');
+    
+    // Show/hide sections
+    const highestWaitSection = document.getElementById('highest-wait-instances');
+    const trendingUpSection = document.getElementById('trending-up-instances');
+    
+    if (filterType === 'trending-up') {
+        highestWaitSection.style.display = 'none';
+        trendingUpSection.style.display = 'block';
+    } else {
+        highestWaitSection.style.display = 'block';
+        trendingUpSection.style.display = 'none';
+    }
+}
+</script>
+{% endblock %} 

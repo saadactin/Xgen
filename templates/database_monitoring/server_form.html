@@ -1,0 +1,683 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}
+    {% if server %}Edit {{ server.name }}{% else %}Add Database Server{% endif %}
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .main-container {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        padding: 2rem 0;
+    }
+    .form-card {
+        border: none;
+        border-radius: 20px;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        background: white;
+        overflow: hidden;
+    }
+    .form-header {
+        background: white;
+        color: #2c3e50;
+        padding: 2rem 2rem 1rem 2rem;
+        text-align: center;
+        border-bottom: 1px solid #e9ecef;
+    }
+    .form-body {
+        padding: 2rem;
+        background: #f8f9fa;
+    }
+    .form-section {
+        background: white;
+        border-radius: 15px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    }
+    .section-title {
+        color: #667eea;
+        font-weight: 600;
+        font-size: 1.1rem;
+        margin-bottom: 1rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 2px solid #e9ecef;
+    }
+    .form-group {
+        margin-bottom: 1.5rem;
+    }
+    .form-label {
+        font-weight: 600;
+        color: #2c3e50;
+        margin-bottom: 0.5rem;
+        font-size: 0.9rem;
+    }
+    .form-control, .form-select {
+        border: 2px solid #e9ecef;
+        border-radius: 10px;
+        padding: 0.75rem 1rem;
+        transition: all 0.3s ease;
+        font-size: 0.95rem;
+    }
+    .form-control:focus, .form-select:focus {
+        border-color: #667eea;
+        box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+    }
+    .input-group-text {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: white;
+        border: none;
+        border-radius: 10px 0 0 10px;
+    }
+    .input-group .form-control {
+        border-left: none;
+        border-radius: 0 10px 10px 0;
+    }
+    
+    /* Test Connection Section */
+    .test-connection-section {
+        background: linear-gradient(135deg, #28a745, #20c997);
+        color: white;
+        text-align: center;
+    }
+    .btn-test {
+        background: rgba(255,255,255,0.2);
+        border: 2px solid rgba(255,255,255,0.3);
+        color: white;
+        border-radius: 25px;
+        padding: 0.75rem 2rem;
+        font-weight: 600;
+        transition: all 0.3s ease;
+        backdrop-filter: blur(10px);
+    }
+    .btn-test:hover {
+        background: rgba(255,255,255,0.3);
+        border-color: rgba(255,255,255,0.5);
+        color: white;
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+    }
+    
+    /* Connection Status */
+    .connection-status {
+        margin-top: 1rem;
+        padding: 1rem;
+        border-radius: 10px;
+        display: none;
+        font-weight: 500;
+    }
+    .status-success {
+        background: rgba(255,255,255,0.2);
+        border: 1px solid rgba(255,255,255,0.3);
+        color: white;
+    }
+    .status-error {
+        background: rgba(220, 53, 69, 0.9);
+        border: 1px solid rgba(220, 53, 69, 1);
+        color: white;
+    }
+    
+    /* Action Buttons */
+    .btn-save {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        border: none;
+        color: white;
+        border-radius: 25px;
+        padding: 0.75rem 2.5rem;
+        font-weight: 600;
+        transition: all 0.3s ease;
+    }
+    .btn-save:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+        color: white;
+    }
+    .btn-cancel {
+        background: #6c757d;
+        border: none;
+        color: white;
+        border-radius: 25px;
+        padding: 0.75rem 2rem;
+        font-weight: 600;
+        transition: all 0.3s ease;
+    }
+    .btn-cancel:hover {
+        background: #5a6268;
+        transform: translateY(-2px);
+        color: white;
+    }
+    .btn-delete {
+        background: linear-gradient(135deg, #dc3545, #c82333);
+        border: none;
+        color: white;
+        border-radius: 25px;
+        padding: 0.75rem 2rem;
+        font-weight: 600;
+    }
+    .btn-delete:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(220, 53, 69, 0.3);
+        color: white;
+    }
+    
+    /* Password Toggle */
+    .password-toggle {
+        background: #f8f9fa;
+        border: 2px solid #e9ecef;
+        border-left: none;
+        color: #667eea;
+        transition: all 0.3s ease;
+    }
+    .password-toggle:hover {
+        background: #e9ecef;
+        color: #5a6cdb;
+    }
+    
+    /* Responsive Design */
+    @media (max-width: 768px) {
+        .main-container {
+            padding: 1rem 0;
+        }
+        .form-body {
+            padding: 1rem;
+        }
+        .form-section {
+            padding: 1rem;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="main-container">
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-xl-8 col-lg-10">
+                <div class="card form-card">
+                    <div class="form-header">
+                        <h2 class="mb-0">
+                            <i class="fas fa-database me-3"></i>
+                            {% if server %}
+                                Edit Database Server
+                            {% else %}
+                                Add New Database Server
+                            {% endif %}
+                        </h2>
+                        {% if server %}
+                        <p class="mb-0 mt-2 text-muted">Update connection details and settings</p>
+                        {% else %}
+                        <p class="mb-0 mt-2 text-muted">Configure a new database server for monitoring</p>
+                        {% endif %}
+                    </div>
+                    
+                    <div class="form-body">
+                        {% if messages %}
+                            {% for message in messages %}
+                            <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+                                {{ message }}
+                                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                            </div>
+                            {% endfor %}
+                        {% endif %}
+
+                        <form method="post" id="serverForm">
+                            {% csrf_token %}
+                            
+                            <!-- Test Connection Section (At the Top) -->
+                            <div class="form-section test-connection-section">
+                                <div class="section-title text-white border-white">
+                                    <i class="fas fa-plug me-2"></i>Connection Test
+                                </div>
+                                <p class="mb-3 opacity-75">Test your database connection before saving to ensure everything works correctly</p>
+                                <button type="button" class="btn btn-test" onclick="testConnectionBeforeSave()">
+                                    <i class="fas fa-plug me-2"></i>Test Connection
+                                </button>
+                                <div id="connectionStatus" class="connection-status"></div>
+                            </div>
+                            
+                            <!-- Basic Information -->
+                            <div class="form-section">
+                                <div class="section-title">
+                                    <i class="fas fa-info-circle me-2"></i>Basic Information
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.name.label }} *</label>
+                                            {{ form.name }}
+                                            <small class="form-text text-muted">{{ form.name.help_text }}</small>
+                                            {% if form.name.errors %}
+                                            <div class="text-danger small mt-1">{{ form.name.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.database_type.label }} *</label>
+                                            {{ form.database_type }}
+                                            <small class="form-text text-muted">
+                                                <i class="fas fa-info-circle me-1"></i>Port will automatically update based on database type
+                                            </small>
+                                            {% if form.database_type.errors %}
+                                            <div class="text-danger small mt-1">{{ form.database_type.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Connection Details -->
+                            <div class="form-section">
+                                <div class="section-title">
+                                    <i class="fas fa-network-wired me-2"></i>Connection Details
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-8">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.hostname.label }} *</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text">
+                                                    <i class="fas fa-server"></i>
+                                                </span>
+                                                {{ form.hostname }}
+                                            </div>
+                                            <small class="form-text text-muted">{{ form.hostname.help_text }}</small>
+                                            {% if form.hostname.errors %}
+                                            <div class="text-danger small mt-1">{{ form.hostname.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.port.label }} *</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text">
+                                                    <i class="fas fa-plug"></i>
+                                                </span>
+                                                {{ form.port }}
+                                            </div>
+                                            <small class="form-text text-muted">{{ form.port.help_text }}</small>
+                                            {% if form.port.errors %}
+                                            <div class="text-danger small mt-1">{{ form.port.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.username.label }} *</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text">
+                                                    <i class="fas fa-user"></i>
+                                                </span>
+                                                {{ form.username }}
+                                            </div>
+                                            <small class="form-text text-muted">{{ form.username.help_text }}</small>
+                                            {% if form.username.errors %}
+                                            <div class="text-danger small mt-1">{{ form.username.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.password.label }} *</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text">
+                                                    <i class="fas fa-key"></i>
+                                                </span>
+                                                {{ form.password }}
+                                                <button type="button" class="btn password-toggle" onclick="togglePassword()">
+                                                    <i class="fas fa-eye" id="toggleIcon"></i>
+                                                </button>
+                                            </div>
+                                            <small class="form-text text-muted">{{ form.password.help_text }}</small>
+                                            {% if form.password.errors %}
+                                            <div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Server Settings -->
+                            <div class="form-section">
+                                <div class="section-title">
+                                    <i class="fas fa-cogs me-2"></i>Server Settings
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.environment.label }}</label>
+                                            {{ form.environment }}
+                                            {% if form.environment.errors %}
+                                            <div class="text-danger small mt-1">{{ form.environment.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-group">
+                                            <label class="form-label">{{ form.description.label }}</label>
+                                            {{ form.description }}
+                                            <small class="form-text text-muted">{{ form.description.help_text }}</small>
+                                            {% if form.description.errors %}
+                                            <div class="text-danger small mt-1">{{ form.description.errors.0 }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Form Actions -->
+                            <div class="form-section">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                    <div>
+                                        <a href="{% url 'database_monitoring:server_list' %}" class="btn btn-cancel">
+                                            <i class="fas fa-arrow-left me-2"></i>Cancel
+                                        </a>
+                                    </div>
+                                    <div class="d-flex gap-2">
+                                        {% if server %}
+                                        <button type="button" class="btn btn-delete" onclick="confirmDelete()">
+                                            <i class="fas fa-trash me-2"></i>Delete Server
+                                        </button>
+                                        {% endif %}
+                                        <button type="submit" class="btn btn-save">
+                                            <i class="fas fa-save me-2"></i>
+                                            {% if server %}Update Server{% else %}Add Server{% endif %}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+{% if server %}
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">
+                    <i class="fas fa-exclamation-triangle me-2"></i>Confirm Deletion
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to delete the database server <strong>"{{ server.name }}"</strong>?</p>
+                <p class="text-muted">This action will:</p>
+                <ul class="text-muted">
+                    <li>Remove all metrics and monitoring data</li>
+                    <li>Delete database instance records</li>
+                    <li>Remove all associated alerts</li>
+                </ul>
+                <p class="text-danger"><strong>This action cannot be undone!</strong></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <form method="post" action="{% url 'database_monitoring:delete_server' server.id %}" style="display: inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">
+                        <i class="fas fa-trash me-1"></i>Delete Server
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function togglePassword() {
+    const passwordField = document.getElementById('id_password');
+    const toggleIcon = document.getElementById('toggleIcon');
+    
+    if (passwordField.type === 'password') {
+        passwordField.type = 'text';
+        toggleIcon.className = 'fas fa-eye-slash';
+    } else {
+        passwordField.type = 'password';
+        toggleIcon.className = 'fas fa-eye';
+    }
+}
+
+function testConnectionBeforeSave() {
+    const btn = event.target;
+    const originalText = btn.innerHTML;
+    const statusDiv = document.getElementById('connectionStatus');
+    
+    // Get form data
+    const hostname = document.getElementById('id_hostname').value;
+    const port = document.getElementById('id_port').value;
+    const username = document.getElementById('id_username').value;
+    const password = document.getElementById('id_password').value;
+    
+    // Validate required fields
+    if (!hostname || !port || !username || !password) {
+        statusDiv.className = 'connection-status status-error';
+        statusDiv.innerHTML = '<i class="fas fa-exclamation-triangle me-2"></i>Please fill in all connection fields before testing.';
+        statusDiv.style.display = 'block';
+        return;
+    }
+    
+    // Update button state
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Testing Connection...';
+    btn.disabled = true;
+    statusDiv.style.display = 'none';
+    
+    // Test connection
+    fetch('{% url "database_monitoring:test_connection_form" %}', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': '{{ csrf_token }}',
+            'Content-Type': 'application/json',
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+            hostname: hostname,
+            port: parseInt(port),
+            username: username,
+            password: password,
+            database_type: document.getElementById('id_database_type').value
+        })
+    })
+    .then(response => {
+        console.log('Response status:', response.status);
+        console.log('Response headers:', response.headers.get('content-type'));
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        return response.json();
+    })
+    .then(data => {
+        console.log('Connection test response:', data);
+        statusDiv.style.display = 'block';
+        if (data.success) {
+            statusDiv.className = 'connection-status status-success';
+            statusDiv.innerHTML = '<i class="fas fa-check-circle me-2"></i>' + data.message;
+        } else {
+            statusDiv.className = 'connection-status status-error';
+            statusDiv.innerHTML = '<i class="fas fa-times-circle me-2"></i>' + data.message;
+        }
+    })
+    .catch(error => {
+        console.error('Connection test error:', error);
+        statusDiv.className = 'connection-status status-error';
+        statusDiv.innerHTML = '<i class="fas fa-times-circle me-2"></i>Error testing connection: ' + error.message;
+        statusDiv.style.display = 'block';
+    })
+    .finally(() => {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    });
+}
+
+function confirmDelete() {
+    const modal = new bootstrap.Modal(document.getElementById('deleteModal'));
+    modal.show();
+}
+
+// Form validation with visual feedback
+document.getElementById('serverForm').addEventListener('submit', function(e) {
+    const requiredFields = ['id_name', 'id_hostname', 'id_port', 'id_username', 'id_password'];
+    let isValid = true;
+    
+    requiredFields.forEach(fieldId => {
+        const field = document.getElementById(fieldId);
+        if (!field.value.trim()) {
+            field.classList.add('is-invalid');
+            field.style.borderColor = '#dc3545';
+            isValid = false;
+        } else {
+            field.classList.remove('is-invalid');
+            field.style.borderColor = '#e9ecef';
+        }
+    });
+    
+    if (!isValid) {
+        e.preventDefault();
+        // Scroll to first invalid field
+        document.querySelector('.is-invalid').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        // Show alert
+        const alertDiv = document.createElement('div');
+        alertDiv.className = 'alert alert-danger alert-dismissible fade show';
+        alertDiv.innerHTML = `
+            <i class="fas fa-exclamation-triangle me-2"></i>Please fill in all required fields (marked with *).
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        document.querySelector('.form-body').insertBefore(alertDiv, document.querySelector('.form-body').firstChild);
+    }
+});
+
+// Database type port mapping (loaded dynamically)
+let databaseTypePorts = {};
+
+// Load database type port mapping from backend
+async function loadDatabaseTypePorts() {
+    try {
+        const response = await fetch('{% url "database_monitoring:database_type_ports" %}', {
+            method: 'GET',
+            headers: {
+                'X-CSRFToken': '{{ csrf_token }}',
+                'Content-Type': 'application/json',
+            },
+            credentials: 'same-origin'
+        });
+        
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            databaseTypePorts = data.port_mapping;
+            console.log('Database type ports loaded successfully:', databaseTypePorts);
+        } else {
+            throw new Error(data.error || 'Failed to load database type ports');
+        }
+    } catch (error) {
+        console.error('Error loading database type ports:', error);
+        
+        // Show user-friendly error message
+        const alertDiv = document.createElement('div');
+        alertDiv.className = 'alert alert-warning alert-dismissible fade show';
+        alertDiv.innerHTML = `
+            <i class="fas fa-exclamation-triangle me-2"></i>Unable to load database types. Using default ports.
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        `;
+        document.querySelector('.form-body').insertBefore(alertDiv, document.querySelector('.form-body').firstChild);
+        
+        // Fallback to hardcoded values
+        databaseTypePorts = {
+            '1': {name: 'sqlserver', display_name: 'Microsoft SQL Server', default_port: 1433},
+            '2': {name: 'mysql', display_name: 'MySQL', default_port: 3306},
+            '3': {name: 'postgresql', display_name: 'PostgreSQL', default_port: 5432},
+            '4': {name: 'oracle', display_name: 'Oracle Database', default_port: 1521},
+            '5': {name: 'mongodb', display_name: 'MongoDB', default_port: 27017}
+        };
+    }
+}
+
+// Function to update port based on database type
+function updatePortByDatabaseType(selectElement) {
+    const portField = document.getElementById('id_port');
+    const selectedValue = selectElement.value;
+    
+    if (selectedValue && databaseTypePorts[selectedValue]) {
+        const dbTypeInfo = databaseTypePorts[selectedValue];
+        const defaultPort = dbTypeInfo.default_port;
+        
+        portField.value = defaultPort;
+        
+        // Visual feedback
+        portField.style.borderColor = '#28a745';
+        portField.style.background = '#f8fff8';
+        
+        // Show a brief success message
+        const parentDiv = portField.closest('.form-group');
+        let successMsg = parentDiv.querySelector('.port-success-msg');
+        if (!successMsg) {
+            successMsg = document.createElement('small');
+            successMsg.className = 'port-success-msg text-success mt-1';
+            successMsg.style.display = 'block';
+            parentDiv.appendChild(successMsg);
+        }
+        successMsg.innerHTML = `<i class="fas fa-check me-1"></i>Port automatically set to ${defaultPort} for ${dbTypeInfo.display_name}`;
+        
+        // Reset styles after 2 seconds
+        setTimeout(() => {
+            portField.style.borderColor = '#e9ecef';
+            portField.style.background = '';
+            if (successMsg) {
+                successMsg.remove();
+            }
+        }, 2000);
+    }
+}
+
+// Initialize when page loads
+document.addEventListener('DOMContentLoaded', async function() {
+    // Load port mappings first
+    await loadDatabaseTypePorts();
+    
+    // Then check if we need to auto-populate
+    const databaseTypeField = document.getElementById('id_database_type');
+    if (databaseTypeField && databaseTypeField.value) {
+        updatePortByDatabaseType(databaseTypeField);
+    }
+});
+
+// Also add event listener for direct changes
+document.getElementById('id_database_type').addEventListener('change', function() {
+    updatePortByDatabaseType(this);
+});
+
+// Real-time validation feedback
+document.querySelectorAll('.form-control, .form-select').forEach(field => {
+    field.addEventListener('blur', function() {
+        if (this.hasAttribute('required') || this.id === 'id_name' || this.id === 'id_hostname' || this.id === 'id_port' || this.id === 'id_username' || this.id === 'id_password') {
+            if (!this.value.trim()) {
+                this.style.borderColor = '#dc3545';
+            } else {
+                this.style.borderColor = '#28a745';
+                setTimeout(() => this.style.borderColor = '#e9ecef', 1000);
+            }
+        }
+    });
+});
+</script>
+{% endblock %} 

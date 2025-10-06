@@ -1,0 +1,463 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ server.name }} - Latency Historical Dashboard{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-tachometer-alt me-2"></i>{{ server.name }} - Read/Write Latency History
+                    </h1>
+                    <p class="text-muted mb-0">Historical I/O performance analysis for {{ server.name }}</p>
+                </div>
+                <div>
+                    <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="btn btn-outline-primary me-2">
+                        <i class="fas fa-server me-2"></i>Server Details
+                    </a>
+                    <a href="{% url 'database_monitoring:historical_dashboard' %}" class="btn btn-outline-secondary me-2">
+                        <i class="fas fa-chart-line me-2"></i>All Servers
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Server Information -->
+    <div class="card mb-4" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5><i class="fas fa-info-circle me-2"></i>Server Information</h5>
+                    <p class="mb-1"><strong>Name:</strong> {{ server.name }}</p>
+                    <p class="mb-1"><strong>Host:</strong> {{ server.hostname }}</p>
+                    <p class="mb-1"><strong>Port:</strong> {{ server.port }}</p>
+                    <p class="mb-0"><strong>Database Type:</strong> {{ server.database_type }}</p>
+                </div>
+                <div class="col-md-6">
+                    <h5><i class="fas fa-chart-bar me-2"></i>Current Status</h5>
+                    <p class="mb-1"><strong>Status:</strong> 
+                        {% if server.is_active %}
+                            <span class="badge bg-success">Active</span>
+                        {% else %}
+                            <span class="badge bg-danger">Inactive</span>
+                        {% endif %}
+                    </p>
+                    <p class="mb-1"><strong>Last Updated:</strong> {{ server.last_updated|default:"Never" }}</p>
+                    <p class="mb-0"><strong>Data Points:</strong> <span id="dataPointsCount">Loading...</span></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Time Range Selector -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <h6 class="mb-3"><i class="fas fa-clock me-2"></i>Time Range</h6>
+            <div class="btn-group" role="group">
+                {% for range_key, range_label, hours in time_ranges %}
+                <a href="?range={{ range_key }}" 
+                   class="btn {% if selected_range == range_key %}btn-primary{% else %}btn-outline-primary{% endif %}">
+                    {{ range_label }}
+                </a>
+                {% endfor %}
+            </div>
+            <div class="mt-2">
+                <small class="text-muted">
+                    <i class="fas fa-info-circle me-1"></i>
+                    Showing data from {{ time_threshold|date:"M d, Y H:i" }} to now
+                </small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Database Selector -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <h6 class="mb-3"><i class="fas fa-database me-2"></i>Select Database</h6>
+            <div class="btn-group" role="group" id="databaseSelector">
+                <!-- Database buttons will be loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Historical Latency Chart -->
+    <div class="row">
+        <div class="col-xl-8 col-lg-8">
+            <div class="card shadow mb-4">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-chart-line me-2"></i>Historical Read/Write Latency - <span id="selectedDatabase">All Databases</span>
+                        <small class="text-muted ms-2">
+                            <i class="fas fa-mouse-pointer me-1"></i>Click on chart points to drill down
+                        </small>
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div style="height: 400px; cursor: crosshair;">
+                        <canvas id="latencyChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-4 col-lg-4">
+            <div class="card shadow mb-4">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">Latency Summary</h6>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <h6 class="text-primary">Read Latency</h6>
+                        <p><strong>Average:</strong> <span id="avgReadLatency">--</span> ms</p>
+                        <p><strong>Peak:</strong> <span id="maxReadLatency">--</span> ms</p>
+                        <div class="progress mb-2">
+                            <div class="progress-bar" role="progressbar" 
+                                 id="readLatencyBar"
+                                 aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <h6 class="text-success">Write Latency</h6>
+                        <p><strong>Average:</strong> <span id="avgWriteLatency">--</span> ms</p>
+                        <p><strong>Peak:</strong> <span id="maxWriteLatency">--</span> ms</p>
+                        <div class="progress mb-2">
+                            <div class="progress-bar bg-success" role="progressbar" 
+                                 id="writeLatencyBar"
+                                 aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <h6 class="text-info">Performance Insights</h6>
+                        <div id="performanceInsights">
+                            <p class="text-muted">Loading insights...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Chart.js Library -->
+<script src="{% static 'vendor/chartjs/chart.min.js' %}"></script>
+
+<!-- JavaScript for Chart -->
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    let currentChartType = 'line';
+    let selectedDatabase = 'all';
+    let latencyChart;
+    
+    // Initialize chart
+    const ctx = document.getElementById('latencyChart').getContext('2d');
+    latencyChart = new Chart(ctx, {
+        type: currentChartType,
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Read Latency (ms)',
+                data: [],
+                borderColor: 'rgb(75, 192, 192)',
+                backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                tension: 0.3,
+                fill: true,
+                pointRadius: 3,
+                pointHoverRadius: 5
+            }, {
+                label: 'Write Latency (ms)',
+                data: [],
+                borderColor: 'rgb(255, 99, 132)',
+                backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                tension: 0.3,
+                fill: true,
+                pointRadius: 3,
+                pointHoverRadius: 5
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                intersect: false,
+                mode: 'index'
+            },
+            scales: {
+                x: {
+                    grid: {
+                        display: false
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: {
+                        color: 'rgba(0, 0, 0, 0.1)'
+                    },
+                    title: {
+                        display: true,
+                        text: 'Latency (milliseconds)'
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        usePointStyle: true,
+                        padding: 15
+                    }
+                },
+                tooltip: {
+                    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                    padding: 12,
+                    titleFont: {
+                        size: 14
+                    },
+                    bodyFont: {
+                        size: 13
+                    },
+                    callbacks: {
+                        title: function(context) {
+                            const dataIndex = context[0].dataIndex;
+                            if (window.latencyTimestamps && window.latencyTimestamps[dataIndex]) {
+                                return new Date(window.latencyTimestamps[dataIndex]).toLocaleString();
+                            }
+                            return context[0].label;
+                        },
+                        afterBody: function(context) {
+                            return 'Click to drill down to this time period';
+                        }
+                    }
+                }
+            }
+        }
+    });
+    
+    // Load historical latency data
+    loadLatencyHistoricalData();
+    
+    function loadLatencyHistoricalData() {
+        const serverId = '{{ server.id }}';
+        const range = '{{ selected_range }}';
+        
+        // Show loading state
+        const chartCanvas = document.getElementById('latencyChart');
+        chartCanvas.style.opacity = '0.5';
+        document.getElementById('dataPointsCount').textContent = 'Loading...';
+        
+        fetch(`/database/sqlserver/${serverId}/read-write-latency-historical/?range=${range}`)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.has_data && data.timestamps && data.timestamps.length > 0) {
+                    // Store timestamps for chart click functionality
+                    window.latencyTimestamps = data.timestamps;
+                    
+                    // Update data points count
+                    document.getElementById('dataPointsCount').textContent = data.timestamps.length;
+                    
+                    // Create database selector
+                    createDatabaseSelector(data.databases);
+                    
+                    // Load data for all databases initially
+                    loadDatabaseData('all', data);
+                    
+                    showToast('Historical latency data loaded successfully', 'success');
+                } else {
+                    throw new Error(data.message || 'No data available');
+                }
+            })
+            .catch(error => {
+                console.error('Error loading historical latency data:', error);
+                document.getElementById('dataPointsCount').textContent = 'Error loading data';
+                showToast(`Error loading historical latency data: ${error.message}`, 'danger');
+                
+                // Clear chart data
+                latencyChart.data.labels = [];
+                latencyChart.data.datasets.forEach(dataset => dataset.data = []);
+                latencyChart.update();
+            })
+            .finally(() => {
+                chartCanvas.style.opacity = '1';
+            });
+    }
+    
+    function createDatabaseSelector(databases) {
+        const selector = document.getElementById('databaseSelector');
+        selector.innerHTML = '';
+        
+        // Add "All Databases" option
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'btn btn-outline-primary active';
+        allBtn.textContent = 'All Databases';
+        allBtn.onclick = () => selectDatabase('all');
+        selector.appendChild(allBtn);
+        
+        // Add individual database options
+        databases.forEach(db => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-outline-primary';
+            btn.textContent = db;
+            btn.onclick = () => selectDatabase(db);
+            selector.appendChild(btn);
+        });
+    }
+    
+    function selectDatabase(database) {
+        selectedDatabase = database;
+        document.getElementById('selectedDatabase').textContent = database === 'all' ? 'All Databases' : database;
+        
+        // Update active button
+        document.querySelectorAll('#databaseSelector .btn').forEach(btn => {
+            btn.classList.remove('active', 'btn-primary');
+            btn.classList.add('btn-outline-primary');
+            if (btn.textContent === (database === 'all' ? 'All Databases' : database)) {
+                btn.classList.remove('btn-outline-primary');
+                btn.classList.add('active', 'btn-primary');
+            }
+        });
+        
+        // Reload data for selected database
+        const serverId = '{{ server.id }}';
+        const range = '{{ selected_range }}';
+        
+        fetch(`/database/sqlserver/${serverId}/read-write-latency-historical/?range=${range}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.has_data) {
+                    loadDatabaseData(database, data);
+                }
+            })
+            .catch(error => {
+                console.error('Error loading database data:', error);
+                showToast(`Error loading data for ${database}: ${error.message}`, 'danger');
+            });
+    }
+    
+    function loadDatabaseData(database, data) {
+        if (database === 'all') {
+            // Aggregate data across all databases
+            const aggregatedReadData = [];
+            const aggregatedWriteData = [];
+            
+            for (let i = 0; i < data.timestamps.length; i++) {
+                let totalRead = 0;
+                let totalWrite = 0;
+                let count = 0;
+                
+                data.databases.forEach(db => {
+                    if (data.read_latency_data[db] && data.read_latency_data[db][i] !== undefined) {
+                        totalRead += data.read_latency_data[db][i];
+                        totalWrite += data.write_latency_data[db][i];
+                        count++;
+                    }
+                });
+                
+                aggregatedReadData.push(count > 0 ? totalRead / count : 0);
+                aggregatedWriteData.push(count > 0 ? totalWrite / count : 0);
+            }
+            
+            updateChart(data.timestamps, aggregatedReadData, aggregatedWriteData);
+        } else {
+            // Show data for specific database
+            const readData = data.read_latency_data[database] || [];
+            const writeData = data.write_latency_data[database] || [];
+            updateChart(data.timestamps, readData, writeData);
+        }
+    }
+    
+    function updateChart(timestamps, readData, writeData) {
+        // Update chart data
+        latencyChart.data.labels = timestamps.map(t => new Date(t).toLocaleTimeString());
+        latencyChart.data.datasets[0].data = readData;
+        latencyChart.data.datasets[1].data = writeData;
+        latencyChart.update();
+        
+        // Update summary statistics
+        updateSummaryStats(readData, writeData);
+    }
+    
+    function updateSummaryStats(readData, writeData) {
+        const avgRead = readData.length > 0 ? readData.reduce((a, b) => a + b, 0) / readData.length : 0;
+        const maxRead = readData.length > 0 ? Math.max(...readData) : 0;
+        const avgWrite = writeData.length > 0 ? writeData.reduce((a, b) => a + b, 0) / writeData.length : 0;
+        const maxWrite = writeData.length > 0 ? Math.max(...writeData) : 0;
+        
+        document.getElementById('avgReadLatency').textContent = avgRead.toFixed(2);
+        document.getElementById('maxReadLatency').textContent = maxRead.toFixed(2);
+        document.getElementById('avgWriteLatency').textContent = avgWrite.toFixed(2);
+        document.getElementById('maxWriteLatency').textContent = maxWrite.toFixed(2);
+        
+        // Update progress bars
+        const maxLatency = Math.max(maxRead, maxWrite, 1);
+        document.getElementById('readLatencyBar').style.width = (avgRead / maxLatency * 100) + '%';
+        document.getElementById('writeLatencyBar').style.width = (avgWrite / maxLatency * 100) + '%';
+        
+        // Update insights
+        updatePerformanceInsights(avgRead, avgWrite, maxRead, maxWrite);
+    }
+    
+    function updatePerformanceInsights(avgRead, avgWrite, maxRead, maxWrite) {
+        const insights = document.getElementById('performanceInsights');
+        let insightHtml = '';
+        
+        if (avgRead < 10 && avgWrite < 15) {
+            insightHtml = '<p class="text-success"><i class="fas fa-check-circle me-1"></i>Excellent I/O performance</p>';
+        } else if (avgRead < 25 && avgWrite < 35) {
+            insightHtml = '<p class="text-warning"><i class="fas fa-exclamation-triangle me-1"></i>Moderate I/O latency</p>';
+        } else {
+            insightHtml = '<p class="text-danger"><i class="fas fa-times-circle me-1"></i>High I/O latency detected</p>';
+        }
+        
+        if (maxRead > avgRead * 2 || maxWrite > avgWrite * 2) {
+            insightHtml += '<p class="text-info"><i class="fas fa-info-circle me-1"></i>Spikes detected in latency</p>';
+        }
+        
+        insights.innerHTML = insightHtml;
+    }
+    
+    function showToast(message, type = 'info') {
+        // Create toast container if it doesn't exist
+        let toastContainer = document.getElementById('toast-container');
+        if (!toastContainer) {
+            toastContainer = document.createElement('div');
+            toastContainer.id = 'toast-container';
+            toastContainer.style.cssText = 'position: fixed; top: 20px; right: 20px; z-index: 1050;';
+            document.body.appendChild(toastContainer);
+        }
+
+        // Create toast element
+        const toast = document.createElement('div');
+        toast.className = `alert alert-${type} alert-dismissible fade show`;
+        toast.role = 'alert';
+        toast.innerHTML = `
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        `;
+
+        // Add toast to container
+        toastContainer.appendChild(toast);
+
+        // Auto dismiss after 3 seconds
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 150);
+        }, 3000);
+
+        return toast;
+    }
+});
+</script>
+{% endblock %} 

@@ -1,0 +1,261 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load monitoring_filters %}
+
+{% block title %}Hash Details - {{ sql_hash }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2>
+                    <i class="fas fa-hashtag me-2"></i>
+                    Hash Details
+                </h2>
+                <a href="{% url 'database_monitoring:ml_dashboard' server.id %}" class="btn btn-outline-primary">
+                    <i class="fas fa-arrow-left me-1"></i>Back to ML Dashboard
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Hash Information -->
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-info-circle me-2"></i>
+                        Hash Information
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>SQL Hash:</strong> {{ sql_hash }}</p>
+                            <p><strong>Server:</strong> {{ server.name }} ({{ server.hostname }})</p>
+                            <p><strong>Session ID:</strong> {{ hash_data.session_id }}</p>
+                            <p><strong>Collected At:</strong> {{ hash_data.collected_at|date:"M d, Y H:i:s" }}</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Execution Count:</strong> {{ hash_data.execution_count|floatformat:0 }}</p>
+                            <p><strong>Avg Elapsed Time:</strong> 
+                                {% if hash_data.execution_count > 0 and hash_data.total_elapsed_time_ms > 0 %}
+                                    {{ hash_data.total_elapsed_time_ms|div:hash_data.execution_count|div:1000|floatformat:3 }}s
+                                {% else %}
+                                    {{ hash_data.avg_elapsed_time_sec|floatformat:3 }}s
+                                {% endif %}
+                            </p>
+                            <p><strong>Avg CPU Time:</strong> 
+                                {% if hash_data.execution_count > 0 and hash_data.total_cpu_time_ms > 0 %}
+                                    {{ hash_data.total_cpu_time_ms|div:hash_data.execution_count|floatformat:2 }}ms
+                                {% else %}
+                                    {{ hash_data.avg_cpu_time_ms|floatformat:2 }}ms
+                                {% endif %}
+                            </p>
+                            <p><strong>Avg Wait Time:</strong> 
+                                {% if hash_data.execution_count > 0 and hash_data.total_wait_time_ms > 0 %}
+                                    {{ hash_data.total_wait_time_ms|div:hash_data.execution_count|floatformat:2 }}ms
+                                {% else %}
+                                    {{ hash_data.avg_wait_time_sec|mul:1000|floatformat:2 }}ms
+                                {% endif %}
+                            </p>
+                        </div>
+                    </div>
+                    
+                    <div class="row mt-3">
+                        <div class="col-md-6">
+                            <p><strong>Avg Logical Reads:</strong> 
+                                {% if hash_data.execution_count > 0 and hash_data.total_logical_reads > 0 %}
+                                    {{ hash_data.total_logical_reads|div:hash_data.execution_count|floatformat:0 }}
+                                {% else %}
+                                    {{ hash_data.total_logical_reads|floatformat:0 }}
+                                {% endif %}
+                            </p>
+                            <p><strong>Memory Usage:</strong> {{ hash_data.memory_usage|floatformat:0 }} KB</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Wait Type:</strong> {{ hash_data.wait_type|default:"N/A" }}</p>
+                            <p><strong>Database:</strong> {{ hash_data.database_name|default:"N/A" }}</p>
+                        </div>
+                    </div>
+                    
+                    <div class="mt-3">
+                        <h6>Sample Query Text:</h6>
+                        <pre class="bg-light p-3 rounded"><code>{{ hash_data.sample_query_text }}</code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Analysis Summary -->
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-line me-2"></i>
+                        Performance Analysis
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <span class="badge bg-{{ analysis.risk_level|yesno:'danger,warning,info' }} fs-6">
+                            {{ analysis.risk_level|title }} Risk
+                        </span>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <h6>Analysis Summary:</h6>
+                        <p class="text-muted">{{ analysis.analysis_summary }}</p>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <h6>Predicted Improvement:</h6>
+                        <div class="progress">
+                            <div class="progress-bar bg-success" data-width="{% if analysis.predicted_improvement %}{{ analysis.predicted_improvement }}{% else %}0{% endif %}">
+                                {{ analysis.predicted_improvement|floatformat:1 }}%
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Optimization Suggestions -->
+    {% if analysis.suggestions %}
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-lightbulb me-2"></i>
+                        Optimization Suggestions
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% for suggestion in analysis.suggestions %}
+                    <div class="alert alert-{{ suggestion.impact|yesno:'danger,warning,info' }} mb-3">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="flex-grow-1">
+                                <div class="d-flex justify-content-between mb-2">
+                                    <span class="badge bg-{{ suggestion.impact|yesno:'danger,warning,info' }}">
+                                        {{ suggestion.impact|title }}
+                                    </span>
+                                    <span class="badge bg-info">{{ suggestion.type|title }}</span>
+                                </div>
+                                <h6 class="mb-2">{{ suggestion.title }}</h6>
+                                <p class="mb-2">{{ suggestion.description }}</p>
+                                <div class="mb-2">
+                                    <strong>Estimated Improvement:</strong> {{ suggestion.estimated_improvement }}
+                                </div>
+                                {% if suggestion.action %}
+                                <div class="mb-2">
+                                    <strong>Action:</strong> {{ suggestion.action }}
+                                </div>
+                                {% endif %}
+                                {% if suggestion.sql_example %}
+                                <div class="mt-3">
+                                    <button class="btn btn-sm btn-outline-primary" onclick="copyToClipboard('{{ suggestion.sql_example|escapejs }}')">
+                                        <i class="fas fa-copy me-1"></i>Copy SQL
+                                    </button>
+                                    <pre class="mt-2 bg-light p-2 rounded small"><code>{{ suggestion.sql_example }}</code></pre>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Index Suggestions -->
+    {% if analysis.index_suggestions %}
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-database me-2"></i>
+                        Index Recommendations
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% for index_suggestion in analysis.index_suggestions %}
+                    <div class="alert alert-info mb-3">
+                        <h6 class="mb-2">{{ index_suggestion.table_name }}</h6>
+                        <div class="row">
+                            <div class="col-md-6">
+                                {% if index_suggestion.equality_columns %}
+                                <p><strong>Equality Columns:</strong> {{ index_suggestion.equality_columns }}</p>
+                                {% endif %}
+                                {% if index_suggestion.inequality_columns %}
+                                <p><strong>Inequality Columns:</strong> {{ index_suggestion.inequality_columns }}</p>
+                                {% endif %}
+                                {% if index_suggestion.included_columns %}
+                                <p><strong>Included Columns:</strong> {{ index_suggestion.included_columns }}</p>
+                                {% endif %}
+                            </div>
+                            <div class="col-md-6">
+                                <p><strong>Impact:</strong> {{ index_suggestion.avg_user_impact|floatformat:1 }}%</p>
+                                <p><strong>Usage:</strong> {{ index_suggestion.usage_description }}</p>
+                            </div>
+                        </div>
+                        {% if index_suggestion.create_index_sql %}
+                        <div class="mt-3">
+                            <button class="btn btn-sm btn-outline-primary" onclick="copyToClipboard('{{ index_suggestion.create_index_sql|escapejs }}')">
+                                <i class="fas fa-copy me-1"></i>Copy SQL
+                            </button>
+                            <pre class="mt-2 bg-light p-2 rounded small"><code>{{ index_suggestion.create_index_sql }}</code></pre>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+// Set progress bar width dynamically
+document.addEventListener('DOMContentLoaded', function() {
+    const progressBar = document.querySelector('.progress-bar[data-width]');
+    if (progressBar) {
+        const width = progressBar.getAttribute('data-width');
+        progressBar.style.width = width + '%';
+    }
+});
+
+function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).then(function() {
+        // Show a temporary success message
+        const button = event.target;
+        const originalText = button.innerHTML;
+        button.innerHTML = '<i class="fas fa-check me-1"></i>Copied!';
+        button.classList.remove('btn-outline-primary');
+        button.classList.add('btn-success');
+
+        setTimeout(() => {
+            button.innerHTML = originalText;
+            button.classList.remove('btn-success');
+            button.classList.add('btn-outline-primary');
+        }, 2000);
+    }).catch(function(err) {
+        console.error('Could not copy text: ', err);
+        // Fallback for older browsers
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+    });
+}
+</script>
+{% endblock %} 

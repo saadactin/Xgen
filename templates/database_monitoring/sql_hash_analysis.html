@@ -1,0 +1,958 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}SQL Hash Analysis - {{ sql_hash }} - {{ server.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .sql-hash-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 20px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+    
+    .wait-stats-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    
+    .wait-stats-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    
+    .wait-stats-card.memory-cpu { border-left-color: #dc3545; }
+    .wait-stats-card.pageiolatch { border-left-color: #fd7e14; }
+    .wait-stats-card.preemptive { border-left-color: #ffc107; }
+    .wait-stats-card.memory-ext { border-left-color: #28a745; }
+    
+    .progress {
+        height: 8px;
+        border-radius: 4px;
+    }
+    
+    .analysis-tabs .nav-link {
+        border: none;
+        border-bottom: 2px solid transparent;
+        color: #6c757d;
+        font-weight: 500;
+    }
+    
+    .analysis-tabs .nav-link.active {
+        border-bottom-color: #007bff;
+        color: #007bff;
+        background: none;
+    }
+    
+    .recommendation-card {
+        border-left: 4px solid;
+        margin-bottom: 15px;
+    }
+    
+    .recommendation-card.warning { border-left-color: #ffc107; }
+    .recommendation-card.info { border-left-color: #17a2b8; }
+    .recommendation-card.success { border-left-color: #28a745; }
+    
+    .sql-text-container {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 6px;
+        padding: 15px;
+        font-family: 'Courier New', monospace;
+        font-size: 0.9rem;
+        line-height: 1.4;
+        max-height: 400px;
+        overflow-y: auto;
+    }
+    
+    .stat-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 0;
+        border-bottom: 1px solid #eee;
+    }
+    
+    .stat-item:last-child {
+        border-bottom: none;
+    }
+    
+    .stat-label {
+        font-weight: 500;
+        color: #495057;
+    }
+    
+    .stat-value {
+        font-weight: bold;
+        color: #007bff;
+    }
+    
+    .plan-operation {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        padding: 10px;
+        margin-bottom: 10px;
+    }
+    
+    .plan-warning {
+        background: #fff3cd;
+        border: 1px solid #ffeaa7;
+        border-radius: 4px;
+        padding: 10px;
+        margin-bottom: 10px;
+        color: #856404;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- SQL Hash Header -->
+    <div class="sql-hash-header">
+        <div class="row align-items-center">
+            <div class="col-md-8">
+                <h2 class="mb-1">
+                    <i class="fas fa-code me-2"></i>SQL Hash Analysis
+                </h2>
+                <p class="mb-0">
+                    <strong>Hash:</strong> {{ sql_hash }} | 
+                    <strong>Server:</strong> {{ server.name }}
+                    {% if period %} | <strong>Period:</strong> {{ period }}{% endif %}
+                </p>
+            </div>
+            <div class="col-md-4 text-end">
+                <a href="{% url 'database_monitoring:detailed_instance' server.id %}" class="btn btn-outline-light btn-sm">
+                    <i class="fas fa-arrow-left me-1"></i>Back to Instance
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Wait Statistics Chart -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">
+                            <i class="fas fa-chart-bar fa-rotate-90 me-2"></i>Top Wait Statistics for SQL Hash
+                        </h5>
+                        <div id="wait-stats-period-info" class="text-muted small">
+                            <i class="fas fa-calendar me-1"></i>
+                            {% if period %}
+                                {{ period }}
+                                <span class="badge bg-primary ms-1">Historical</span>
+                            {% else %}
+                                Current time
+                                <span class="badge bg-success ms-1">Live</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <!-- Horizontal Stack Chart -->
+                    <div class="row mb-4">
+                        <div class="col-12">
+                            <canvas id="waitStatsChart" width="400" height="300"></canvas>
+                        </div>
+                    </div>
+                    
+                    <!-- Individual Wait Stats Cards -->
+                    <div class="row" id="wait-stats-container">
+                        <div class="col-12 text-center">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">Loading...</span>
+                            </div>
+                            <p class="mt-2">Loading wait statistics...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Analysis Tabs -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <ul class="nav nav-tabs analysis-tabs" id="analysisTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active" id="query-advisor-tab" data-bs-toggle="tab" data-bs-target="#query-advisor" type="button" role="tab">
+                                <i class="fas fa-lightbulb me-2"></i>Query Advisor
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="table-tuning-tab" data-bs-toggle="tab" data-bs-target="#table-tuning" type="button" role="tab">
+                                <i class="fas fa-table me-2"></i>Table Tuning
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="statistics-tab" data-bs-toggle="tab" data-bs-target="#statistics" type="button" role="tab">
+                                <i class="fas fa-chart-line me-2"></i>Statistics
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="blocking-tab" data-bs-toggle="tab" data-bs-target="#blocking" type="button" role="tab">
+                                <i class="fas fa-lock me-2"></i>Blocking
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="plan-tab" data-bs-toggle="tab" data-bs-target="#plan" type="button" role="tab">
+                                <i class="fas fa-project-diagram me-2"></i>Execution Plan
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="sql-text-tab" data-bs-toggle="tab" data-bs-target="#sql-text" type="button" role="tab">
+                                <i class="fas fa-code me-2"></i>SQL Text
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+                <div class="card-body">
+                    <div class="tab-content" id="analysisTabContent">
+                        <div class="tab-pane fade show active" id="query-advisor" role="tabpanel">
+                            <div id="query-advisor-content">
+                                <div class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-2">Loading query advisor recommendations...</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tab-pane fade" id="table-tuning" role="tabpanel">
+                            <div id="table-tuning-content">
+                                <div class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-2">Loading table tuning recommendations...</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tab-pane fade" id="statistics" role="tabpanel">
+                            <div id="statistics-content">
+                                <div class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-2">Loading statistics...</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tab-pane fade" id="blocking" role="tabpanel">
+                            <div id="blocking-content">
+                                <div class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-2">Loading blocking analysis...</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tab-pane fade" id="plan" role="tabpanel">
+                            <div id="plan-content">
+                                <div class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-2">Loading execution plan...</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tab-pane fade" id="sql-text" role="tabpanel">
+                            <div id="sql-text-content">
+                                <div class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Loading...</span>
+                                    </div>
+                                    <p class="mt-2">Loading SQL text...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+const serverId = '{{ server.id }}';
+const sqlHash = '{{ sql_hash }}';
+const period = '{{ period|default:"" }}';
+
+// Global chart variable
+let waitStatsChart = null;
+
+// Load wait statistics
+function loadWaitStats() {
+    let url;
+    if (period) {
+        // Encode the period properly for URL - handle the space and colon
+        const encodedPeriod = encodeURIComponent(period);
+        url = `/database/api/sql-hash/${serverId}/${sqlHash}/${encodedPeriod}/wait-stats/`;
+    } else {
+        url = `/database/api/sql-hash/${serverId}/${sqlHash}/wait-stats/`;
+    }
+    
+    console.log('Loading wait stats from:', url);
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const waitStats = data.wait_stats;
+            const stackChartData = data.stack_chart_data;
+            const historicalData = data.historical_data || [];
+            
+            // Create or update stack chart
+            createWaitStatsChart(stackChartData);
+            
+            // Update the period info in the header
+            const periodInfo = document.getElementById('wait-stats-period-info');
+            if (periodInfo) {
+                if (data.period_datetime) {
+                    const periodDate = new Date(data.period_datetime);
+                    periodInfo.innerHTML = `
+                        <i class="fas fa-calendar me-1"></i>
+                        ${periodDate.toLocaleString()}
+                        <span class="badge bg-primary ms-1">Historical</span>
+                    `;
+                } else {
+                    periodInfo.innerHTML = `
+                        <i class="fas fa-calendar me-1"></i>
+                        Current time
+                        <span class="badge bg-success ms-1">Live</span>
+                    `;
+                }
+            }
+            
+            // Clear the container and create dynamic wait stat cards
+            const container = document.getElementById('wait-stats-container');
+            container.innerHTML = '';
+            
+            // Create wait stat cards dynamically
+            Object.keys(waitStats).forEach((key, index) => {
+                const stat = waitStats[key];
+                const colors = ['bg-danger', 'bg-warning', 'bg-info', 'bg-success', 'bg-primary', 'bg-secondary', 'bg-dark', 'bg-light'];
+                const colorClass = colors[index % colors.length];
+                
+                const cardHtml = `
+                    <div class="col-md-3 mb-3">
+                        <div class="wait-stats-card ${key.replace('_', '-')} card">
+                            <div class="card-body text-center">
+                                <h6 class="card-title" title="${stat.description || stat.label}">${stat.label}</h6>
+                                <div class="progress mb-2">
+                                    <div class="progress-bar ${colorClass}" style="width: ${stat.percentage}%"></div>
+                                </div>
+                                <small class="text-muted">${stat.value > 0 ? `${stat.value.toFixed(1)}ms (${stat.percentage.toFixed(1)}%)` : 'No data available'}</small>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                container.innerHTML += cardHtml;
+            });
+            
+            // If no wait stats, show a message
+            if (Object.keys(waitStats).length === 0) {
+                container.innerHTML = `
+                    <div class="col-12">
+                        <div class="alert alert-warning text-center">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            No wait statistics available for this SQL hash and time period.
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // Add data source information
+            const infoDiv = document.createElement('div');
+            infoDiv.className = 'col-12 mt-3';
+            
+            let infoHtml = `
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle me-2"></i>
+                    <strong>Data Source:</strong> ${data.data_source || 'Unknown'}
+            `;
+            
+            if (data.period_datetime) {
+                const periodDate = new Date(data.period_datetime);
+                infoHtml += `
+                    <br><strong>Time Period:</strong> 
+                    ${periodDate.toLocaleString()} 
+                    <span class="badge bg-primary ms-2">Historical Analysis</span>
+                `;
+            } else {
+                infoHtml += `
+                    <br><strong>Time Period:</strong> 
+                    Current time 
+                    <span class="badge bg-success ms-2">Live Data</span>
+                `;
+            }
+            
+            if (historicalData.length > 0) {
+                infoHtml += `
+                    <br><strong>Historical Context:</strong> 
+                    ${data.total_executions} total executions tracked. 
+                    ${historicalData.length} recent data points available.
+                `;
+            }
+            
+            if (data.data_available) {
+                infoHtml += `
+                    <br><strong>Status:</strong> 
+                    <span class="badge bg-success">Data Available</span>
+                `;
+            } else {
+                infoHtml += `
+                    <br><strong>Status:</strong> 
+                    <span class="badge bg-warning">No Data Found</span>
+                `;
+            }
+            
+            infoHtml += '</div>';
+            infoDiv.innerHTML = infoHtml;
+            container.appendChild(infoDiv);
+        })
+        .catch(error => {
+            console.error('Failed to load wait stats:', error);
+            const container = document.getElementById('wait-stats-container');
+            container.innerHTML = `
+                <div class="col-12">
+                    <div class="alert alert-danger">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        Failed to load wait statistics: ${error.message}
+                        <br><small>URL: ${url}</small>
+                    </div>
+                </div>
+            `;
+        });
+}
+
+// Create wait stats chart
+function createWaitStatsChart(chartData) {
+    const ctx = document.getElementById('waitStatsChart').getContext('2d');
+    
+    // Destroy existing chart if it exists
+    if (waitStatsChart) {
+        waitStatsChart.destroy();
+    }
+    
+    waitStatsChart = new Chart(ctx, {
+        type: 'bar',
+        data: chartData,
+        options: {
+            indexAxis: 'y', // This makes the bar chart horizontal
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                title: {
+                    display: true,
+                    text: 'Wait Statistics Breakdown (Horizontal View)'
+                },
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            return context.dataset.label + ': ' + context.parsed.x.toFixed(1) + 'ms';
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Wait Time (ms)'
+                    },
+                    beginAtZero: true
+                },
+                y: {
+                    title: {
+                        display: true,
+                        text: 'Wait Types'
+                    }
+                }
+            }
+        }
+    });
+}
+
+// Load Query Advisor
+function loadQueryAdvisor() {
+    const url = `/database/api/sql-hash/${serverId}/${sqlHash}/query-advisor/`;
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const container = document.getElementById('query-advisor-content');
+            let html = `
+                <h6 class="mb-3">Query Performance Recommendations</h6>
+                <div class="mb-3">
+                    <span class="badge bg-info">${data.total_recommendations} recommendations</span>
+                    ${data.data_available ? 
+                        '<span class="badge bg-success ms-2">Based on real data</span>' : 
+                        '<span class="badge bg-warning ms-2">Limited data available</span>'
+                    }
+                </div>
+            `;
+            
+            if (data.recommendations.length === 0) {
+                html += `
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle me-2"></i>
+                        No specific recommendations available for this SQL hash at this time.
+                    </div>
+                `;
+            } else {
+                data.recommendations.forEach((rec, index) => {
+                    const priorityClass = rec.priority <= 2 ? 'border-danger' : 
+                                        rec.priority <= 3 ? 'border-warning' : 'border-info';
+                    const iconClass = rec.type === 'critical' ? 'fa-exclamation-triangle text-danger' :
+                                    rec.type === 'warning' ? 'fa-exclamation-circle text-warning' :
+                                    rec.type === 'success' ? 'fa-check-circle text-success' : 'fa-info-circle text-info';
+                    
+                    html += `
+                        <div class="recommendation-card ${rec.type} card ${priorityClass} mb-3">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <h6 class="card-title">
+                                            <i class="fas ${iconClass} me-2"></i>
+                                            ${rec.title}
+                                        </h6>
+                                        <p class="card-text">${rec.description}</p>
+                                    </div>
+                                    <span class="badge bg-${rec.priority <= 2 ? 'danger' : rec.priority <= 3 ? 'warning' : 'info'}">
+                        Priority ${rec.priority}
+                    </span>
+                                </div>
+                                <div class="row mt-2">
+                                    <div class="col-md-6">
+                                        <small class="text-muted">
+                                            <strong>Impact:</strong> 
+                                            <span class="badge bg-${rec.impact === 'Critical' ? 'danger' : rec.impact === 'High' ? 'warning' : rec.impact === 'Positive' ? 'success' : 'info'}">
+                                                ${rec.impact}
+                                            </span>
+                                        </small>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <small class="text-muted">
+                                            <strong>Effort:</strong> 
+                                            <span class="badge bg-${rec.effort === 'High' ? 'danger' : rec.effort === 'Medium' ? 'warning' : rec.effort === 'Low' ? 'success' : 'secondary'}">
+                                                ${rec.effort}
+                                            </span>
+                                        </small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            container.innerHTML = html;
+        })
+        .catch(error => {
+            console.error('Failed to load query advisor:', error);
+            const container = document.getElementById('query-advisor-content');
+            container.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    Failed to load query advisor: ${error.message}
+                </div>
+            `;
+        });
+}
+
+// Load Table Tuning
+function loadTableTuning() {
+    const url = `/database/api/sql-hash/${serverId}/${sqlHash}/table-tuning/`;
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const container = document.getElementById('table-tuning-content');
+            let html = '<h6 class="mb-3">Table Tuning Recommendations</h6>';
+            
+            data.table_recommendations.forEach(rec => {
+                html += `
+                    <div class="card mb-3">
+                        <div class="card-body">
+                            <h6 class="card-title">${rec.table_name}</h6>
+                            <p class="card-text"><strong>Recommendation:</strong> ${rec.recommendation}</p>
+                            <p class="card-text"><strong>Benefit:</strong> ${rec.benefit}</p>
+                            <span class="badge bg-${rec.priority === 'High' ? 'danger' : rec.priority === 'Medium' ? 'warning' : 'info'}">${rec.priority} Priority</span>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            container.innerHTML = html;
+        })
+        .catch(error => {
+            console.error('Failed to load table tuning:', error);
+            const container = document.getElementById('table-tuning-content');
+            container.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    Failed to load table tuning: ${error.message}
+                </div>
+            `;
+        });
+}
+
+// Load Statistics
+function loadStatistics() {
+    const url = `/database/api/sql-hash/${serverId}/${sqlHash}/statistics/`;
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const container = document.getElementById('statistics-content');
+            const stats = data.statistics;
+            
+            let html = '<h6 class="mb-3">SQL Performance Statistics</h6>';
+            
+            // Performance category badge
+            html += `
+                <div class="row mb-3">
+                    <div class="col-12">
+                        <span class="badge bg-${stats.performance_color} fs-6">
+                            ${stats.performance_category} Performance
+                        </span>
+                        ${stats.trend_direction !== 'stable' ? 
+                            `<span class="badge bg-${stats.trend_direction === 'increasing' ? 'warning' : 'success'} ms-2">
+                                ${stats.trend_direction === 'increasing' ? '↗' : '↘'} ${Math.abs(stats.trend_percentage).toFixed(1)}%
+                            </span>` : ''
+                        }
+                    </div>
+                </div>
+            `;
+            
+            html += `
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="stat-item">
+                            <span class="stat-label">Total Executions:</span>
+                            <span class="stat-value">${stats.execution_count}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Executions/Hour:</span>
+                            <span class="stat-value">${stats.executions_per_hour.toFixed(2)}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Average Elapsed Time:</span>
+                            <span class="stat-value">${stats.avg_elapsed_time.toFixed(2)}ms</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Max Elapsed Time:</span>
+                            <span class="stat-value">${stats.max_elapsed_time.toFixed(2)}ms</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Min Elapsed Time:</span>
+                            <span class="stat-value">${stats.min_elapsed_time.toFixed(2)}ms</span>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="stat-item">
+                            <span class="stat-label">Recent Performance:</span>
+                            <span class="stat-value">${stats.recent_performance.toFixed(2)}ms</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Historical Performance:</span>
+                            <span class="stat-value">${stats.historical_performance.toFixed(2)}ms</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Data Points:</span>
+                            <span class="stat-value">${stats.data_points}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Time Span:</span>
+                            <span class="stat-value">${stats.time_span_hours.toFixed(1)} hours</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Last Execution:</span>
+                            <span class="stat-value">${stats.last_execution ? new Date(stats.last_execution).toLocaleString() : 'N/A'}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            // Add trend analysis if available
+            if (stats.trend_percentage !== 0) {
+                html += `
+                    <div class="row mt-3">
+                        <div class="col-12">
+                            <div class="alert alert-${stats.trend_direction === 'increasing' ? 'warning' : 'success'}">
+                                <i class="fas fa-${stats.trend_direction === 'increasing' ? 'arrow-up' : 'arrow-down'} me-2"></i>
+                                <strong>Performance Trend:</strong> 
+                                ${stats.trend_direction === 'increasing' ? 'Performance has degraded' : 'Performance has improved'} 
+                                by ${Math.abs(stats.trend_percentage).toFixed(1)}% recently.
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            container.innerHTML = html;
+        })
+        .catch(error => {
+            console.error('Failed to load statistics:', error);
+            const container = document.getElementById('statistics-content');
+            container.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    Failed to load statistics: ${error.message}
+                </div>
+            `;
+        });
+}
+
+// Load Blocking Analysis
+function loadBlocking() {
+    const url = `/database/api/sql-hash/${serverId}/${sqlHash}/blocking/`;
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const container = document.getElementById('blocking-content');
+            const blocking = data.blocking_data;
+            
+            let html = '<h6 class="mb-3">Blocking Analysis</h6>';
+            
+            if (blocking.is_blocking) {
+                html += `
+                    <div class="alert alert-warning">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        This SQL statement is experiencing blocking issues.
+                    </div>
+                `;
+                
+                if (blocking.blocking_sessions.length > 0) {
+                    html += '<h6>Blocking Sessions:</h6>';
+                    blocking.blocking_sessions.forEach(session => {
+                        html += `
+                            <div class="card mb-2">
+                                <div class="card-body">
+                                    <p><strong>Session ID:</strong> ${session.session_id}</p>
+                                    <p><strong>Wait Type:</strong> ${session.wait_type}</p>
+                                    <p><strong>Wait Time:</strong> ${session.wait_time}ms</p>
+                                    <p><strong>SQL:</strong> ${session.sql_text}</p>
+                                </div>
+                            </div>
+                        `;
+                    });
+                }
+            } else {
+                html += `
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle me-2"></i>
+                        No blocking issues detected for this SQL statement.
+                    </div>
+                `;
+            }
+            
+            html += '<h6 class="mt-3">Recommendations:</h6>';
+            blocking.recommendations.forEach(rec => {
+                html += `<p class="mb-1">• ${rec}</p>`;
+            });
+            
+            container.innerHTML = html;
+        })
+        .catch(error => {
+            console.error('Failed to load blocking analysis:', error);
+            const container = document.getElementById('blocking-content');
+            container.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    Failed to load blocking analysis: ${error.message}
+                </div>
+            `;
+        });
+}
+
+// Load Execution Plan
+function loadPlan() {
+    const url = `/database/api/sql-hash/${serverId}/${sqlHash}/plan/`;
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const container = document.getElementById('plan-content');
+            const plan = data.plan_data;
+            
+            let html = `
+                <h6 class="mb-3">Execution Plan Analysis</h6>
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <div class="stat-item">
+                            <span class="stat-label">Plan Hash:</span>
+                            <span class="stat-value">${plan.plan_hash}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Plan Type:</span>
+                            <span class="stat-value">${plan.plan_type}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Optimization Level:</span>
+                            <span class="stat-value">${plan.optimization_level}</span>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="stat-item">
+                            <span class="stat-label">Estimated Rows:</span>
+                            <span class="stat-value">${plan.estimated_rows.toLocaleString()}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Actual Rows:</span>
+                            <span class="stat-value">${plan.actual_rows.toLocaleString()}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Estimated Cost:</span>
+                            <span class="stat-value">${plan.estimated_cost}</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Actual Cost:</span>
+                            <span class="stat-value">${plan.actual_cost}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            html += '<h6>Plan Operations:</h6>';
+            plan.operations.forEach(op => {
+                html += `
+                    <div class="plan-operation">
+                        <div class="row">
+                            <div class="col-md-3">
+                                <strong>${op.operation}</strong><br>
+                                <small class="text-muted">${op.physical_operation}</small>
+                            </div>
+                            <div class="col-md-3">
+                                <strong>Logical:</strong> ${op.logical_operation}
+                            </div>
+                            <div class="col-md-3">
+                                <strong>Est. Rows:</strong> ${op.estimated_rows.toLocaleString()}<br>
+                                <strong>Actual:</strong> ${op.actual_rows.toLocaleString()}
+                            </div>
+                            <div class="col-md-3">
+                                <strong>Est. Cost:</strong> ${op.estimated_cost}<br>
+                                <strong>Actual:</strong> ${op.actual_cost}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            if (plan.warnings.length > 0) {
+                html += '<h6 class="mt-3">Warnings:</h6>';
+                plan.warnings.forEach(warning => {
+                    html += `<div class="plan-warning">• ${warning}</div>`;
+                });
+            }
+            
+            container.innerHTML = html;
+        })
+        .catch(error => {
+            console.error('Failed to load execution plan:', error);
+            const container = document.getElementById('plan-content');
+            container.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    Failed to load execution plan: ${error.message}
+                </div>
+            `;
+        });
+}
+
+// Load SQL Text
+function loadSqlText() {
+    const url = `/database/api/sql-hash/${serverId}/${sqlHash}/text/`;
+    
+    fetch(url)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            const container = document.getElementById('sql-text-content');
+            
+            let html = `
+                <h6 class="mb-3">SQL Statement Text</h6>
+                <div class="sql-text-container">
+                    <pre><code>${data.sql_text}</code></pre>
+                </div>
+            `;
+            
+            container.innerHTML = html;
+        })
+        .catch(error => {
+            console.error('Failed to load SQL text:', error);
+            const container = document.getElementById('sql-text-content');
+            container.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-triangle me-2"></i>
+                    Failed to load SQL text: ${error.message}
+                </div>
+            `;
+        });
+}
+
+// Initialize page
+document.addEventListener('DOMContentLoaded', function() {
+    // Load initial data
+    loadWaitStats();
+    loadQueryAdvisor();
+    
+    // Load data when tabs are clicked
+    document.getElementById('table-tuning-tab').addEventListener('click', loadTableTuning);
+    document.getElementById('statistics-tab').addEventListener('click', loadStatistics);
+    document.getElementById('blocking-tab').addEventListener('click', loadBlocking);
+    document.getElementById('plan-tab').addEventListener('click', loadPlan);
+    document.getElementById('sql-text-tab').addEventListener('click', loadSqlText);
+});
+</script>
+{% endblock %} 

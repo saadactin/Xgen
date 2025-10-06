@@ -1,0 +1,498 @@
+{% extends 'base.html' %}
+{% load crispy_forms_tags %}
+
+{% block title %}User Management - ActMon{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="mb-0">
+                        <i class="fas fa-users me-2"></i>User Management
+                    </h2>
+                    <p class="text-muted mb-0">Manage system users and roles</p>
+                </div>
+                {% if user.has_admin_access %}
+                <div>
+                    <a href="{% url 'user_activity' %}" class="btn btn-outline-info me-2">
+                        <i class="fas fa-history me-1"></i>User Activity
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- User Statistics -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card border-left-primary">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">Total Users</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.total_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-users fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-left-success">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">Active Users</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.active_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-user-check fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-left-info">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Online Now</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.online_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-circle fa-2x text-success"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-left-warning">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">Admins</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.admin_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-user-shield fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Second row of statistics -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card border-left-dark">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-dark text-uppercase mb-1">DB Admins</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.database_admin_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-database fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-left-warning">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">Managers</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.manager_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-user-tie fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-left-info">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Operators</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.operator_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-user-cog fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-left-secondary">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-secondary text-uppercase mb-1">Viewers</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ user_stats.viewer_users }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-eye fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add User Form -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-user-plus me-2"></i>Add New User
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% crispy form %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Users List -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">
+                            <i class="fas fa-list me-2"></i>System Users
+                        </h5>
+                        {% if can_edit_users %}
+                        <div>
+                            <button class="btn btn-sm btn-warning" onclick="showBulkActions()">
+                                <i class="fas fa-tasks me-1"></i>Bulk Actions
+                            </button>
+                            <div id="bulkActions" class="d-none mt-2">
+                                <div class="btn-group" role="group">
+                                    <button class="btn btn-sm btn-success" onclick="bulkAction('activate')">
+                                        <i class="fas fa-check me-1"></i>Activate
+                                    </button>
+                                    <button class="btn btn-sm btn-warning" onclick="bulkAction('deactivate')">
+                                        <i class="fas fa-ban me-1"></i>Deactivate
+                                    </button>
+                                    <button class="btn btn-sm btn-danger" onclick="bulkAction('delete')">
+                                        <i class="fas fa-trash me-1"></i>Delete
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped">
+                            <thead>
+                                <tr>
+                                    {% if can_edit_users %}
+                                    <th width="30">
+                                        <input type="checkbox" class="form-check-input" id="selectAll">
+                                    </th>
+                                    {% endif %}
+                                    <th>Username</th>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Role</th>
+                                    <th>Department</th>
+                                    <th>Status</th>
+                                    <th>Last Login</th>
+                                    <th>Created</th>
+                                    {% if can_edit_users %}
+                                    <th width="200">Actions</th>
+                                    {% endif %}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for user_item in users %}
+                                <tr id="user-row-{{ user_item.id }}">
+                                    {% if can_edit_users %}
+                                    <td>
+                                        {% if user_item != user %}
+                                        <input type="checkbox" class="form-check-input user-checkbox" value="{{ user_item.id }}">
+                                        {% endif %}
+                                    </td>
+                                    {% endif %}
+                                    <td>
+                                        <strong>{{ user_item.username }}</strong>
+                                        {% if user_item.is_active_session %}
+                                        <span class="badge bg-success ms-1">Online</span>
+                                        {% endif %}
+                                        {% if user_item == user %}
+                                        <span class="badge bg-info ms-1">You</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ user_item.get_full_name|default:'-' }}</td>
+                                    <td>{{ user_item.email|default:'-' }}</td>
+                                    <td>
+                                                                {% if can_edit_users and user_item != user %}
+                        <select class="form-select form-select-sm" data-user-id="{{ user_item.id }}" onchange="changeUserRole(this.dataset.userId, this.value)">
+                            <option value="admin" {% if user_item.role == 'admin' %}selected{% endif %}>System Administrator</option>
+                            <option value="database_admin" {% if user_item.role == 'database_admin' %}selected{% endif %}>Database Administrator</option>
+                            <option value="manager" {% if user_item.role == 'manager' %}selected{% endif %}>Manager</option>
+                            <option value="operator" {% if user_item.role == 'operator' %}selected{% endif %}>Operator</option>
+                            <option value="viewer" {% if user_item.role == 'viewer' %}selected{% endif %}>Viewer</option>
+                        </select>
+                        {% else %}
+                        <span class="badge bg-{% if user_item.role == 'admin' %}danger{% elif user_item.role == 'database_admin' %}dark{% elif user_item.role == 'manager' %}warning{% elif user_item.role == 'operator' %}info{% else %}secondary{% endif %}">
+                            {{ user_item.get_role_display }}
+                        </span>
+                        {% endif %}
+                                    </td>
+                                    <td>{{ user_item.department|default:'-' }}</td>
+                                    <td>
+                                        {% if user_item.is_active %}
+                                            <span class="badge bg-success" id="status-{{ user_item.id }}">Active</span>
+                                        {% else %}
+                                            <span class="badge bg-danger" id="status-{{ user_item.id }}">Inactive</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if user_item.last_login %}
+                                            {{ user_item.last_login|timesince }} ago
+                                        {% else %}
+                                            Never
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ user_item.created_at|date:"M d, Y" }}</td>
+                                    {% if can_edit_users %}
+                                    <td>
+                                        {% if user_item != user %}
+                                        <div class="btn-group btn-group-sm" role="group">
+                                            <a href="{% url 'edit_user' user_item.id %}" class="btn btn-outline-primary">
+                                                <i class="fas fa-edit"></i>
+                                            </a>
+                                            <button class="btn btn-outline-warning" data-user-id="{{ user_item.id }}" onclick="toggleUserStatus(this.dataset.userId)">
+                                                {% if user_item.is_active %}
+                                                <i class="fas fa-ban"></i>
+                                                {% else %}
+                                                <i class="fas fa-check"></i>
+                                                {% endif %}
+                                            </button>
+                                        </div>
+                                        {% else %}
+                                        <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    {% endif %}
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Statistics -->
+    <div class="row mt-4">
+        <div class="col-md-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-primary">{{ users|length }}</h3>
+                    <p class="mb-0">Total Users</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-success">{% for u in users %}{% if u.is_active_session %}{{ forloop.counter0|add:1 }}{% endif %}{% endfor %}</h3>
+                    <p class="mb-0">Online Users</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-info">{% for u in users %}{% if u.role == 'admin' or u.role == 'manager' %}{{ forloop.counter0|add:1 }}{% endif %}{% endfor %}</h3>
+                    <p class="mb-0">Privileged Users</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-center">
+                <div class="card-body">
+                    <h3 class="text-warning">{% for u in users %}{% if not u.is_active %}{{ forloop.counter0|add:1 }}{% endif %}{% endfor %}</h3>
+                    <p class="mb-0">Inactive Users</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function() {
+    // Auto-hide messages after 5 seconds
+    setTimeout(function() {
+        $('.alert').fadeOut();
+    }, 5000);
+
+    // Select all functionality
+    $('#selectAll').change(function() {
+        $('.user-checkbox').prop('checked', this.checked);
+    });
+
+    // Update select all when individual checkboxes change
+    $('.user-checkbox').change(function() {
+        if ($('.user-checkbox:checked').length === $('.user-checkbox').length) {
+            $('#selectAll').prop('checked', true);
+        } else {
+            $('#selectAll').prop('checked', false);
+        }
+    });
+});
+
+function showBulkActions() {
+    $('#bulkActions').toggleClass('d-none');
+}
+
+function toggleUserStatus(userId) {
+    if (confirm('Are you sure you want to change this user\'s status?')) {
+        $.ajax({
+            url: `/users/toggle-status/${userId}/`,
+            type: 'POST',
+            data: {
+                'csrfmiddlewaretoken': '{{ csrf_token }}'
+            },
+            success: function(response) {
+                if (response.success) {
+                    showNotification(response.message, 'success');
+                    const statusBadge = document.getElementById(`status-${userId}`);
+                    if (response.is_active) {
+                        statusBadge.className = 'badge bg-success';
+                        statusBadge.textContent = 'Active';
+                    } else {
+                        statusBadge.className = 'badge bg-danger';
+                        statusBadge.textContent = 'Inactive';
+                    }
+                } else {
+                    showNotification(response.message, 'error');
+                }
+            },
+            error: function() {
+                showNotification('An error occurred', 'error');
+            }
+        });
+    }
+}
+
+function changeUserRole(userId, newRole) {
+    if (confirm('Are you sure you want to change this user\'s role?')) {
+        $.ajax({
+            url: `/users/change-role/${userId}/`,
+            type: 'POST',
+            data: {
+                'role': newRole,
+                'csrfmiddlewaretoken': '{{ csrf_token }}'
+            },
+            success: function(response) {
+                if (response.success) {
+                    showNotification(response.message, 'success');
+                } else {
+                    showNotification(response.message, 'error');
+                    // Reload page to restore original role selection
+                    location.reload();
+                }
+            },
+            error: function() {
+                showNotification('An error occurred', 'error');
+                location.reload();
+            }
+        });
+    } else {
+        // Reload to restore original selection
+        location.reload();
+    }
+}
+
+function bulkAction(action) {
+    const selectedUsers = $('.user-checkbox:checked').map(function() {
+        return this.value;
+    }).get();
+
+    if (selectedUsers.length === 0) {
+        showNotification('Please select at least one user', 'warning');
+        return;
+    }
+
+    let confirmMessage = '';
+    switch(action) {
+        case 'activate':
+            confirmMessage = `Are you sure you want to activate ${selectedUsers.length} user(s)?`;
+            break;
+        case 'deactivate':
+            confirmMessage = `Are you sure you want to deactivate ${selectedUsers.length} user(s)?`;
+            break;
+        case 'delete':
+            confirmMessage = `Are you sure you want to delete ${selectedUsers.length} user(s)? This action cannot be undone.`;
+            break;
+    }
+
+    if (confirm(confirmMessage)) {
+        $.ajax({
+            url: '/users/bulk-action/',
+            type: 'POST',
+            data: {
+                'action': action,
+                'user_ids': selectedUsers,
+                'csrfmiddlewaretoken': '{{ csrf_token }}'
+            },
+            success: function(response) {
+                if (response.success) {
+                    showNotification(response.message, 'success');
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showNotification(response.message, 'error');
+                }
+            },
+            error: function() {
+                showNotification('An error occurred', 'error');
+            }
+        });
+    }
+}
+
+function showNotification(message, type) {
+    const alertClass = type === 'success' ? 'alert-success' : 
+                      type === 'error' ? 'alert-danger' : 
+                      'alert-warning';
+    
+    const notification = `
+        <div class="alert ${alertClass} alert-dismissible fade show" role="alert">
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    `;
+    
+    $('.container-fluid').prepend(notification);
+    
+    setTimeout(function() {
+        $('.alert').fadeOut();
+    }, 5000);
+}
+</script>
+{% endblock %} 

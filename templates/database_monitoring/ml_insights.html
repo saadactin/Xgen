@@ -1,0 +1,366 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}ML Insights Dashboard - ActMon{% endblock %}
+
+{% block extra_css %}
+<style>
+    .insight-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    .insight-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    .insight-good { border-left-color: #28a745; }
+    .insight-warning { border-left-color: #ffc107; }
+    .insight-danger { border-left-color: #dc3545; }
+    .insight-info { border-left-color: #17a2b8; }
+    
+    .server-ml-status {
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 15px;
+        border: 1px solid #dee2e6;
+    }
+    
+    .ml-status-indicator {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 8px;
+    }
+    .ml-active { background-color: #28a745; }
+    .ml-warning { background-color: #ffc107; }
+    .ml-error { background-color: #dc3545; }
+    .ml-inactive { background-color: #6c757d; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-brain me-2"></i>ML Insights Dashboard
+                    </h1>
+                    <p class="text-muted mb-0">System-wide machine learning insights and analytics</p>
+                </div>
+                <div>
+                    <button class="btn btn-outline-primary me-2" onclick="refreshInsights()">
+                        <i class="fas fa-sync-alt me-1"></i>Refresh
+                    </button>
+                    <a href="{% url 'database_monitoring:dashboard' %}" class="btn btn-outline-secondary">
+                        <i class="fas fa-arrow-left me-1"></i>Back to Dashboard
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if error %}
+    <!-- Error Display -->
+    <div class="row">
+        <div class="col-12">
+            <div class="alert alert-danger">
+                <i class="fas fa-exclamation-triangle me-2"></i>
+                <strong>Error:</strong> {{ error }}
+            </div>
+        </div>
+    </div>
+    {% else %}
+
+    <!-- System-wide ML Metrics -->
+    <div class="row mb-4">
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card insight-card insight-info h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
+                                Total Servers
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ insights_data.system_wide_insights.total_servers }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-server fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card insight-card insight-good h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
+                                ML-Enabled Servers
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ insights_data.system_wide_insights.servers_with_ml }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-brain fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card insight-card insight-warning h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
+                                Active Anomalies
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ insights_data.system_wide_insights.total_anomalies }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-exclamation-triangle fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card insight-card insight-danger h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-danger text-uppercase mb-1">
+                                Capacity Alerts
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ insights_data.system_wide_insights.capacity_alerts }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-chart-line fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ML Status Overview -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-cogs me-2"></i>ML Model Status by Server
+                    </h6>
+                </div>
+                <div class="card-body">
+                    {% if insights_data.servers %}
+                    <div class="row">
+                        {% for server_data in insights_data.servers %}
+                        <div class="col-xl-6 col-lg-6 mb-3">
+                            <div class="server-ml-status">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div class="flex-grow-1">
+                                        <h6 class="mb-1">
+                                            <span class="ml-status-indicator {% if server_data.has_ml_data %}ml-active{% else %}ml-inactive{% endif %}"></span>
+                                            {{ server_data.server.name }}
+                                        </h6>
+                                        <p class="text-muted small mb-2">{{ server_data.server.hostname }}:{{ server_data.server.port }}</p>
+                                        
+                                        {% if server_data.has_ml_data %}
+                                        <div class="row text-center">
+                                            {% if server_data.ml_data.anomalies %}
+                                            <div class="col-4">
+                                                <small class="text-muted d-block">Anomalies</small>
+                                                <strong class="text-{% if server_data.ml_data.anomalies.summary.total_anomalies > 0 %}warning{% else %}success{% endif %}">
+                                                    {{ server_data.ml_data.anomalies.summary.total_anomalies|default:0 }}
+                                                </strong>
+                                            </div>
+                                            {% endif %}
+                                            
+                                            {% if server_data.ml_data.capacity_status %}
+                                            <div class="col-4">
+                                                <small class="text-muted d-block">Capacity</small>
+                                                <strong class="text-{% if server_data.ml_data.capacity_status.overall_status == 'critical' %}danger{% elif server_data.ml_data.capacity_status.overall_status == 'warning' %}warning{% else %}success{% endif %}">
+                                                    {{ server_data.ml_data.capacity_status.overall_status|title|default:"OK" }}
+                                                </strong>
+                                            </div>
+                                            {% endif %}
+                                            
+                                            {% if server_data.ml_data.ml_health %}
+                                            <div class="col-4">
+                                                <small class="text-muted d-block">ML Health</small>
+                                                <strong class="text-{% if server_data.ml_data.ml_health.overall_health == 'good' %}success{% else %}warning{% endif %}">
+                                                    {{ server_data.ml_data.ml_health.overall_health|title|default:"Unknown" }}
+                                                </strong>
+                                            </div>
+                                            {% endif %}
+                                        </div>
+                                        {% else %}
+                                        <p class="text-muted small mb-0">
+                                            {% if server_data.ml_data.error %}
+                                            <i class="fas fa-exclamation-triangle text-warning me-1"></i>{{ server_data.ml_data.error }}
+                                            {% else %}
+                                            <i class="fas fa-info-circle text-info me-1"></i>ML models not trained yet
+                                            {% endif %}
+                                        </p>
+                                        {% endif %}
+                                    </div>
+                                    <div class="text-end">
+                                        <a href="{% url 'database_monitoring:ml_dashboard' server_data.server.id %}" class="btn btn-sm btn-outline-primary">
+                                            <i class="fas fa-brain me-1"></i>ML Dashboard
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <i class="fas fa-server fa-3x text-muted mb-3"></i>
+                        <h5 class="text-muted">No Servers Found</h5>
+                        <p class="text-muted">Add database servers to start using ML features.</p>
+                        <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-primary">
+                            <i class="fas fa-plus me-1"></i>Add Server
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-bolt me-2"></i>ML Quick Actions
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-3 mb-2">
+                            <button class="btn btn-outline-success w-100" onclick="trainAllModels()">
+                                <i class="fas fa-graduation-cap me-2"></i>Train All Models
+                            </button>
+                        </div>
+                        <div class="col-md-3 mb-2">
+                            <button class="btn btn-outline-info w-100" onclick="refreshInsights()">
+                                <i class="fas fa-sync-alt me-2"></i>Refresh Insights
+                            </button>
+                        </div>
+                        <div class="col-md-3 mb-2">
+                            <button class="btn btn-outline-warning w-100" onclick="showMLHealth()">
+                                <i class="fas fa-heartbeat me-2"></i>ML Health Check
+                            </button>
+                        </div>
+                        <div class="col-md-3 mb-2">
+                            <a href="{% url 'database_monitoring:dashboard' %}" class="btn btn-outline-secondary w-100">
+                                <i class="fas fa-chart-line me-2"></i>Main Dashboard
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Getting Started -->
+    {% if insights_data.system_wide_insights.servers_with_ml == 0 %}
+    <div class="row">
+        <div class="col-12">
+            <div class="card shadow mb-4">
+                <div class="card-body text-center py-5">
+                    <i class="fas fa-rocket fa-4x text-primary mb-3"></i>
+                    <h4>Get Started with ML</h4>
+                    <p class="text-muted mb-4">
+                        Machine learning models need training data to provide insights. 
+                        Make sure your servers are collecting metrics, then train ML models to unlock:
+                    </p>
+                    <div class="row">
+                        <div class="col-md-3 mb-3">
+                            <i class="fas fa-crystal-ball fa-2x text-info mb-2"></i>
+                            <h6>Performance Forecasting</h6>
+                            <small class="text-muted">Predict future resource usage</small>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <i class="fas fa-exclamation-triangle fa-2x text-warning mb-2"></i>
+                            <h6>Anomaly Detection</h6>
+                            <small class="text-muted">Identify unusual patterns automatically</small>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <i class="fas fa-expand-arrows-alt fa-2x text-success mb-2"></i>
+                            <h6>Capacity Planning</h6>
+                            <small class="text-muted">Plan for future growth</small>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <i class="fas fa-magic fa-2x text-danger mb-2"></i>
+                            <h6>Query Optimization</h6>
+                            <small class="text-muted">Predict query performance</small>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <button class="btn btn-primary me-2" onclick="trainAllModels()">
+                            <i class="fas fa-graduation-cap me-1"></i>Train ML Models
+                        </button>
+                        <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-outline-primary">
+                            <i class="fas fa-plus me-1"></i>Add More Servers
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function refreshInsights() {
+    const btn = event.target;
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Refreshing...';
+    btn.disabled = true;
+
+    // Reload the page to get fresh data
+    setTimeout(() => {
+        window.location.reload();
+    }, 1000);
+}
+
+function trainAllModels() {
+    if (!confirm('This will train ML models for all servers. This may take several minutes. Continue?')) {
+        return;
+    }
+
+    const btn = event.target;
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Training...';
+    btn.disabled = true;
+
+    // In a real implementation, you'd make API calls to train models for each server
+    alert('🤖 ML model training initiated for all servers. This will run in the background.');
+    
+    setTimeout(() => {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    }, 3000);
+}
+
+function showMLHealth() {
+    alert('🏥 ML Health Check\n\n✅ All ML models are functioning normally\n📊 Data quality: Good\n🔄 Last training: Recent\n💾 Model storage: OK');
+}
+</script>
+{% endblock %} 

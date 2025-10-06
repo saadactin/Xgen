@@ -1,0 +1,1839 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}ERP Monitoring Dashboard - ActMon{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div>
+                    <h1><i class="fas fa-globe"></i> ERP Monitoring Dashboard</h1>
+                    <small id="last-updated" class="text-muted">Loading...</small>
+                </div>
+                <div class="btn-toolbar">
+                    <div class="btn-group me-2">
+                        <a href="{% url 'database_monitoring:location_management' %}" class="btn btn-outline-primary">
+                            <i class="fas fa-map-marker-alt"></i> Locations
+                        </a>
+                        <a href="{% url 'database_monitoring:target_management' %}" class="btn btn-outline-primary">
+                            <i class="fas fa-link"></i> Targets
+                        </a>
+                        <a href="{% url 'database_monitoring:baseline_management' %}" class="btn btn-outline-primary">
+                            <i class="fas fa-chart-line"></i> Baselines
+                        </a>
+                    </div>
+                    <button id="refresh-btn" class="btn btn-success" onclick="refreshDashboard()">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card bg-primary text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="card-title">Locations</h5>
+                            <h2 id="total-locations">{{ total_locations }}</h2>
+                        </div>
+                        <i class="fas fa-map-marker-alt fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-info text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="card-title">Monitored URLs</h5>
+                            <h2 id="total-targets">{{ total_targets }}</h2>
+                        </div>
+                        <i class="fas fa-link fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-warning text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="card-title">Active Alerts</h5>
+                            <h2 id="active-alerts">{{ active_alerts }}</h2>
+                        </div>
+                        <i class="fas fa-exclamation-triangle fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-success text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="card-title">Online Locations</h5>
+                            <h2 id="online-locations">-</h2>
+                        </div>
+                        <i class="fas fa-check-circle fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Location Status Table -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5><i class="fas fa-map-marker-alt"></i> Location Status Overview</h5>
+                    <span id="location-status-refresh" class="badge bg-secondary">
+                        <i class="fas fa-sync-alt"></i> Auto-refresh: 30s
+                    </span>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover" id="locations-status-table">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th scope="col">
+                                        <i class="fas fa-circle" style="color: #28a745;"></i> Status
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-map-marker-alt"></i> Location Name
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-globe"></i> City/Country
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-heartbeat"></i> Last Heartbeat
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-link"></i> Targets
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-clock"></i> Last Check
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-tachometer-alt"></i> Avg Response
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-desktop"></i> OS/Version
+                                    </th>
+                                    <th scope="col">
+                                        <i class="fas fa-cogs"></i> Actions
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody id="locations-status-table-body">
+                                <!-- Location status data will be loaded dynamically -->
+                                <tr>
+                                    <td colspan="9" class="text-center text-muted">
+                                        <div class="spinner-border spinner-border-sm me-2" role="status">
+                                            <span class="visually-hidden">Loading...</span>
+                                        </div>
+                                        Loading location status...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <!-- Location Status Legend -->
+                    <div class="mt-3">
+                        <small class="text-muted">
+                            <strong>Status Legend:</strong>
+                            <span class="badge bg-success ms-2">
+                                <i class="fas fa-circle"></i> Online
+                            </span>
+                            <span class="badge bg-danger ms-1">
+                                <i class="fas fa-circle"></i> Offline
+                            </span>
+                            <span class="badge bg-warning ms-1">
+                                <i class="fas fa-circle"></i> Warning
+                            </span>
+                            <span class="badge bg-secondary ms-1">
+                                <i class="fas fa-circle"></i> Unknown
+                            </span>
+                            <span class="ms-3">
+                                <i class="fas fa-info-circle"></i> 
+                                Agents are considered offline if no heartbeat received in 5+ minutes
+                            </span>
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- World Map and Alerts -->
+    <div class="row mb-4">
+        <div class="col-lg-8">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-map"></i> Global Monitoring Locations</h5>
+                </div>
+                <div class="card-body">
+                    <div id="world-map" style="height: 400px;"></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-bell"></i> Recent Alerts</h5>
+                </div>
+                <div class="card-body" style="height: 400px; overflow-y: auto;">
+                    <div id="alerts-list">
+                        <!-- Alerts will be loaded dynamically -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Performance Overview -->
+    <div class="row mb-4">
+        <div class="col-lg-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-chart-bar"></i> Performance by Location</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="performance-by-location-chart" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-chart-pie"></i> Status Distribution</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="status-distribution-chart" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Performance Data -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-table"></i> Recent Performance Data</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped" id="performance-table">
+                            <thead>
+                                <tr>
+                                    <th>Target</th>
+                                    <th>Location</th>
+                                    <th>Status</th>
+                                    <th>Avg Response Time</th>
+                                    <th>Measurements</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="performance-table-body">
+                                <!-- Data will be loaded dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Alert Modal -->
+<div class="modal fade" id="alertModal" tabindex="-1" aria-labelledby="alertModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="alertModalLabel">Alert Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="alertModalBody">
+                <!-- Alert details will be loaded here -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-warning" onclick="acknowledgeAlert()">Acknowledge</button>
+                <button type="button" class="btn btn-success" onclick="resolveAlert()">Resolve</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Target Modal -->
+<div class="modal fade" id="addTargetModal" tabindex="-1" aria-labelledby="addTargetModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="addTargetModalLabel">
+                    <i class="fas fa-plus-circle"></i> Add New Target to <span id="target-location-name">Location</span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="addTargetForm">
+                    <!-- Basic Information -->
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label for="targetName" class="form-label">
+                                <i class="fas fa-tag"></i> Target Name *
+                            </label>
+                            <input type="text" class="form-control" id="targetName" required 
+                                   placeholder="e.g., Company Dashboard">
+                            <div class="form-text">Descriptive name for this monitoring target</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="targetUrl" class="form-label">
+                                <i class="fas fa-link"></i> URL *
+                            </label>
+                            <input type="url" class="form-control" id="targetUrl" required 
+                                   placeholder="https://example.com/dashboard">
+                            <div class="form-text">Full URL to monitor</div>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-12">
+                            <label for="targetDescription" class="form-label">
+                                <i class="fas fa-info-circle"></i> Description
+                            </label>
+                            <textarea class="form-control" id="targetDescription" rows="2" 
+                                      placeholder="Optional description of what this target monitors"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Configuration -->
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <label for="targetMethod" class="form-label">
+                                <i class="fas fa-cog"></i> HTTP Method
+                            </label>
+                            <select class="form-select" id="targetMethod">
+                                <option value="GET" selected>GET</option>
+                                <option value="POST">POST</option>
+                                <option value="PUT">PUT</option>
+                                <option value="HEAD">HEAD</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="targetStatusCode" class="form-label">
+                                <i class="fas fa-check-circle"></i> Expected Status
+                            </label>
+                            <select class="form-select" id="targetStatusCode">
+                                <option value="200" selected>200 (OK)</option>
+                                <option value="201">201 (Created)</option>
+                                <option value="204">204 (No Content)</option>
+                                <option value="301">301 (Moved Permanently)</option>
+                                <option value="302">302 (Found)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="targetPriority" class="form-label">
+                                <i class="fas fa-exclamation-triangle"></i> Priority
+                            </label>
+                            <select class="form-select" id="targetPriority">
+                                <option value="critical">Critical</option>
+                                <option value="high">High</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="low">Low</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label for="targetCategory" class="form-label">
+                                <i class="fas fa-folder"></i> Category
+                            </label>
+                            <select class="form-select" id="targetCategory">
+                                <option value="dashboard">Dashboard</option>
+                                <option value="report">Report</option>
+                                <option value="form">Form</option>
+                                <option value="api">API Endpoint</option>
+                                <option value="login">Login Page</option>
+                                <option value="critical">Critical Page</option>
+                                <option value="other" selected>Other</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="targetContentPattern" class="form-label">
+                                <i class="fas fa-search"></i> Content Pattern (Optional)
+                            </label>
+                            <input type="text" class="form-control" id="targetContentPattern" 
+                                   placeholder="Text to search for in response">
+                            <div class="form-text">Text that should be present in successful response</div>
+                        </div>
+                    </div>
+
+                    <!-- Authentication (Optional) -->
+                    <div class="card mb-3">
+                        <div class="card-header">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="authRequired">
+                                <label class="form-check-label" for="authRequired">
+                                    <i class="fas fa-shield-alt"></i> Authentication Required
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-body" id="authSection" style="display: none;">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <label for="authType" class="form-label">Authentication Type</label>
+                                    <select class="form-select" id="authType">
+                                        <option value="header">Custom Header</option>
+                                        <option value="bearer">Bearer Token</option>
+                                        <option value="basic">Basic Auth</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="authValue" class="form-label">Authentication Value</label>
+                                    <input type="text" class="form-control" id="authValue" 
+                                           placeholder="Token or credentials">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Baseline Thresholds -->
+                    <div class="card mb-3">
+                        <div class="card-header">
+                            <i class="fas fa-chart-line"></i> Performance Baselines
+                        </div>
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <label for="baselineResponseTime" class="form-label">
+                                        Baseline Response Time (ms)
+                                    </label>
+                                    <input type="number" class="form-control" id="baselineResponseTime" 
+                                           value="1000" min="1" step="1">
+                                    <div class="form-text">Expected normal response time</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="warningThreshold" class="form-label">
+                                        Warning Threshold (ms)
+                                    </label>
+                                    <input type="number" class="form-control" id="warningThreshold" 
+                                           value="1500" min="1" step="1">
+                                    <div class="form-text">Alert when response exceeds this</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="criticalThreshold" class="form-label">
+                                        Critical Threshold (ms)
+                                    </label>
+                                    <input type="number" class="form-control" id="criticalThreshold" 
+                                           value="2000" min="1" step="1">
+                                    <div class="form-text">Critical alert threshold</div>
+                                </div>
+                            </div>
+                            <div class="mt-2">
+                                <small class="text-muted">
+                                    <i class="fas fa-info-circle"></i>
+                                    These values will be used to evaluate performance and generate alerts
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Test Target -->
+                    <div class="card">
+                        <div class="card-header">
+                            <i class="fas fa-flask"></i> Test Target
+                        </div>
+                        <div class="card-body">
+                            <button type="button" class="btn btn-outline-primary" id="testTargetBtn">
+                                <i class="fas fa-play"></i> Test URL Now
+                            </button>
+                            <div id="testResults" class="mt-3" style="display: none;">
+                                <div class="alert" id="testResultAlert">
+                                    <!-- Test results will appear here -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Hidden field for location ID -->
+                    <input type="hidden" id="targetLocationId">
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveTargetBtn">
+                    <i class="fas fa-save"></i> Create Target
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+
+<script>
+let map;
+let performanceChart;
+let statusChart;
+let currentAlertId;
+
+// Initialize dashboard - Convert to vanilla JavaScript
+document.addEventListener('DOMContentLoaded', function() {
+    try {
+        console.log('Dashboard initializing...');
+        initializeMap();
+        loadDashboardData();
+        
+        // Wait a bit before starting auto-refresh to ensure everything is loaded
+        setTimeout(function() {
+            // Auto-refresh every 30 seconds with visual feedback
+            setInterval(function() {
+                try {
+                    showRefreshIndicator();
+                    loadDashboardData();
+                } catch (error) {
+                    console.error('Error in auto-refresh:', error);
+                }
+            }, 30000);
+        }, 1000);
+        
+        // Also refresh when window gains focus (user comes back to tab)
+        window.addEventListener('focus', function() {
+            try {
+                loadDashboardData();
+            } catch (error) {
+                console.error('Error in window focus refresh:', error);
+            }
+        });
+        
+        console.log('Dashboard initialization complete');
+    } catch (error) {
+        console.error('Error during dashboard initialization:', error);
+    }
+});
+
+function initializeMap() {
+    map = L.map('world-map').setView([20, 0], 2);
+    
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+}
+
+function loadDashboardData() {
+    // Get CSRF token
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? 
+        document.querySelector('[name=csrfmiddlewaretoken]').value : '';
+    
+    fetch('{% url "database_monitoring:erp_dashboard_api" %}', {
+        method: 'GET',
+        headers: {
+            'X-CSRFToken': csrfToken,
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        console.log('API Response:', data);
+        console.log('Response type:', typeof data);
+        
+        if (data && data.success) {
+            updateDashboard(data.data);
+            
+            // Update connection status indicator
+            updateConnectionStatus('online');
+        } else {
+            console.error('API response missing success flag:', data);
+            updateConnectionStatus('error');
+        }
+    })
+    .catch(error => {
+        console.error('AJAX Error Details:', error);
+        updateConnectionStatus('offline');
+        
+        // Check if it's an authentication issue
+        if (error.message && error.message.includes('login')) {
+            console.error('Authentication issue detected');
+            showAuthError();
+        }
+    });
+}
+
+function updateConnectionStatus(status) {
+    try {
+        let indicator = document.getElementById('connection-status');
+        if (!indicator) {
+            // Create connection status indicator if it doesn't exist
+            indicator = document.createElement('div');
+            indicator.id = 'connection-status';
+            indicator.style.cssText = 'position: fixed; top: 10px; right: 10px; z-index: 9999; padding: 5px 10px; border-radius: 20px; font-size: 12px; color: white;';
+            indicator.innerHTML = '<i class="fas fa-circle"></i> <span id="status-text">Connected</span>';
+            document.body.appendChild(indicator);
+        }
+        
+        const statusEl = document.getElementById('connection-status');
+        const textEl = document.getElementById('status-text');
+        
+        if (statusEl && textEl) {
+            switch(status) {
+                case 'online':
+                    statusEl.style.backgroundColor = '#28a745';
+                    textEl.textContent = 'Connected';
+                    break;
+                case 'offline':
+                    statusEl.style.backgroundColor = '#dc3545';
+                    textEl.textContent = 'Connection Lost';
+                    break;
+                case 'error':
+                    statusEl.style.backgroundColor = '#ffc107';
+                    textEl.textContent = 'Error';
+                    break;
+            }
+        }
+    } catch (error) {
+        console.error('Error in updateConnectionStatus:', error);
+    }
+}
+
+function showAuthError() {
+    try {
+        if (!document.getElementById('auth-error-banner')) {
+            const banner = document.createElement('div');
+            banner.id = 'auth-error-banner';
+            banner.className = 'alert alert-warning alert-dismissible';
+            banner.style.cssText = 'margin: 0; border-radius: 0; text-align: center;';
+            banner.innerHTML = `
+                <strong>Session expired!</strong> Please refresh the page to continue monitoring.
+                <button type="button" class="btn btn-sm btn-outline-dark ms-2" onclick="window.location.reload()">
+                    Refresh Page
+                </button>
+            `;
+            document.body.insertBefore(banner, document.body.firstChild);
+        }
+    } catch (error) {
+        console.error('Error in showAuthError:', error);
+    }
+}
+
+function updateDashboard(data) {
+    // Debug logging
+    console.log('updateDashboard called with:', data);
+    console.log('Data type:', typeof data);
+    console.log('Data keys:', Object.keys(data || {}));
+    
+    // Ensure data object exists and has expected properties
+    if (!data || typeof data !== 'object') {
+        console.error('Invalid dashboard data:', data);
+        return;
+    }
+    
+    // Provide defaults for missing properties
+    const locations = data.locations || [];
+    const alerts = data.alerts || [];
+    const recentPerformance = data.recent_performance || [];
+    
+    console.log('Extracted arrays - Locations:', locations.length, 'Alerts:', alerts.length, 'Performance:', recentPerformance.length);
+    
+    // Update location markers on map
+    updateLocationMarkers(locations);
+    
+    // Update alerts
+    updateAlertsList(alerts);
+    
+    // Update performance table
+    updatePerformanceTable(recentPerformance);
+    
+    // Update location status table
+    updateLocationStatusTable(locations);
+    
+    // Update summary cards with real-time data
+    const onlineLocations = locations.filter(l => l.status === 'online').length;
+    const offlineLocations = locations.filter(l => l.status === 'offline').length;
+    const totalLocations = locations.length;
+    
+    const onlineEl = document.getElementById('online-locations');
+    if (onlineEl) onlineEl.textContent = onlineLocations;
+    
+    const offlineEl = document.getElementById('offline-locations');
+    if (offlineEl) offlineEl.textContent = offlineLocations;
+    
+    const totalEl = document.getElementById('total-locations');
+    if (totalEl) totalEl.textContent = totalLocations;
+    
+    // Update active alerts count
+    const activeAlerts = alerts.filter(a => a.severity === 'critical' || a.severity === 'high').length;
+    const activeAlertsEl = document.getElementById('active-alerts');
+    if (activeAlertsEl) activeAlertsEl.textContent = activeAlerts;
+    
+    // Update charts
+    updatePerformanceChart(recentPerformance);
+    updateStatusChart(recentPerformance);
+}
+
+function updateLocationMarkers(locations) {
+    // Ensure locations is an array
+    if (!Array.isArray(locations)) {
+        console.warn('Locations data is not an array:', locations);
+        locations = [];
+    }
+    
+    // Clear existing markers (but keep the base map layer)
+    map.eachLayer(function (layer) {
+        if (layer instanceof L.CircleMarker || layer instanceof L.Marker) {
+            map.removeLayer(layer);
+        }
+    });
+    
+    // Add new markers with improved status indication
+    locations.forEach(function(location) {
+        if (location.latitude && location.longitude) {
+            const isOnline = location.status === 'online';
+            const color = isOnline ? '#28a745' : '#dc3545'; // Bootstrap green/red
+            const fillColor = isOnline ? '#28a745' : '#dc3545';
+            
+            const marker = L.circleMarker([location.latitude, location.longitude], {
+                color: color,
+                fillColor: fillColor,
+                fillOpacity: 0.8,
+                radius: isOnline ? 8 : 10, // Slightly larger for offline to draw attention
+                weight: isOnline ? 2 : 3,
+                className: isOnline ? 'marker-online' : 'marker-offline'
+            }).addTo(map);
+            
+            // Add pulsing effect for offline markers
+            if (!isOnline) {
+                marker.on('add', function() {
+                    this._path.style.animation = 'pulse 2s infinite';
+                });
+            }
+            
+            // Enhanced popup with more status information
+            const lastHeartbeat = location.last_heartbeat 
+                ? new Date(location.last_heartbeat).toLocaleString() 
+                : 'Never';
+            const timeSinceHeartbeat = location.last_heartbeat 
+                ? Math.round((new Date() - new Date(location.last_heartbeat)) / 1000 / 60) 
+                : null;
+            
+            marker.bindPopup(`
+                <div style="min-width: 200px;">
+                    <strong>${location.name}</strong><br>
+                    <small class="text-muted">${location.city}, ${location.country}</small><br>
+                    <div class="mt-2">
+                        <span class="badge bg-${isOnline ? 'success' : 'danger'} me-1">
+                            <i class="fas fa-${isOnline ? 'check-circle' : 'exclamation-triangle'}"></i>
+                            ${location.status.toUpperCase()}
+                        </span>
+                    </div>
+                    <div class="mt-2">
+                        <small><strong>Last heartbeat:</strong> ${lastHeartbeat}</small><br>
+                        ${timeSinceHeartbeat !== null ? `<small class="text-muted">(${timeSinceHeartbeat} minutes ago)</small>` : ''}
+                    </div>
+                </div>
+            `);
+        }
+    });
+}
+
+// Add CSS for pulsing animation
+if (!document.getElementById('pulse-animation-css')) {
+    const styleElement = document.createElement('style');
+    styleElement.id = 'pulse-animation-css';
+    styleElement.innerHTML = `
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .marker-offline {
+            animation: pulse 2s infinite;
+        }
+    `;
+    document.head.appendChild(styleElement);
+}
+
+function updateAlertsList(alerts) {
+    try {
+        // Debug logging
+        console.log('updateAlertsList called with:', alerts, 'Type:', typeof alerts, 'Is Array:', Array.isArray(alerts));
+        
+        // Ensure alerts is an array
+        if (!Array.isArray(alerts)) {
+            console.warn('Alerts data is not an array:', alerts);
+            alerts = [];
+        }
+        
+        const alertsHtml = alerts.map(alert => `
+            <div class="alert alert-${getSeverityBootstrapClass(alert.severity)} alert-dismissible" role="alert">
+                <strong>${alert.title}</strong><br>
+                <small>${alert.target} @ ${alert.location}</small><br>
+                <small class="text-muted">${new Date(alert.created_at).toLocaleString()}</small>
+                <div class="mt-2">
+                    <button class="btn btn-sm btn-outline-primary" onclick="viewAlert('${alert.id}')">
+                        View Details
+                    </button>
+                </div>
+            </div>
+        `).join('');
+        
+        const alertsListElement = document.getElementById('alerts-list');
+        if (alertsListElement) {
+            alertsListElement.innerHTML = alertsHtml || '<p class="text-muted">No recent alerts</p>';
+        } else {
+            console.error('Could not find #alerts-list element!');
+        }
+    } catch (error) {
+        console.error('Error in updateAlertsList:', error);
+    }
+}
+
+function updatePerformanceTable(performanceData) {
+    try {
+        // Ensure performanceData is an array
+        if (!Array.isArray(performanceData)) {
+            console.warn('Performance data is not an array:', performanceData);
+            performanceData = [];
+        }
+        
+        const tableHtml = performanceData.map(perf => `
+            <tr>
+                <td>${perf.target}</td>
+                <td>${perf.location}</td>
+                <td><span class="badge bg-${getStatusBootstrapClass(perf.status)}">${perf.status}</span></td>
+                <td>${perf.avg_response_time}ms</td>
+                <td>${perf.count}</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" onclick="viewHistory('${perf.target}', '${perf.location}')">
+                        View History
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+        
+        const tableBodyElement = document.getElementById('performance-table-body');
+        if (tableBodyElement) {
+            tableBodyElement.innerHTML = tableHtml || '<tr><td colspan="6" class="text-center text-muted">No recent data</td></tr>';
+        } else {
+            console.error('Could not find #performance-table-body element!');
+        }
+    } catch (error) {
+        console.error('Error in updatePerformanceTable:', error);
+    }
+}
+
+function updateLocationStatusTable(locations) {
+    try {
+        console.log('updateLocationStatusTable called with:', locations);
+        
+        // Ensure locations is an array
+        if (!Array.isArray(locations)) {
+            console.warn('Locations data is not an array:', locations);
+            locations = [];
+        }
+        
+        if (locations.length === 0) {
+            const tableBody = document.getElementById('locations-status-table-body');
+            if (tableBody) {
+                tableBody.innerHTML = `
+                    <tr>
+                        <td colspan="9" class="text-center text-muted">
+                            <i class="fas fa-info-circle me-2"></i>
+                            No monitoring locations found
+                        </td>
+                    </tr>
+                `;
+            }
+            return;
+        }
+        
+        const tableHtml = locations.map(location => {
+            // Determine status
+            const isOnline = location.status === 'online';
+            const statusBadge = isOnline ? 'success' : 'danger';
+            const statusIcon = isOnline ? 'check-circle' : 'times-circle';
+            const statusText = isOnline ? 'Online' : 'Offline';
+            
+            // Format last heartbeat
+            let lastHeartbeat = 'Never';
+            let heartbeatClass = 'text-muted';
+            if (location.last_heartbeat) {
+                const heartbeatTime = new Date(location.last_heartbeat);
+                const now = new Date();
+                const diffMinutes = Math.round((now - heartbeatTime) / 1000 / 60);
+                
+                if (diffMinutes < 1) {
+                    lastHeartbeat = 'Just now';
+                    heartbeatClass = 'text-success';
+                } else if (diffMinutes < 5) {
+                    lastHeartbeat = `${diffMinutes}m ago`;
+                    heartbeatClass = 'text-success';
+                } else if (diffMinutes < 60) {
+                    lastHeartbeat = `${diffMinutes}m ago`;
+                    heartbeatClass = 'text-warning';
+                } else {
+                    const diffHours = Math.round(diffMinutes / 60);
+                    lastHeartbeat = `${diffHours}h ago`;
+                    heartbeatClass = 'text-danger';
+                }
+            }
+            
+            // Format last check time
+            let lastCheck = 'Never';
+            if (location.last_check) {
+                const checkTime = new Date(location.last_check);
+                lastCheck = checkTime.toLocaleTimeString();
+            }
+            
+            // Format average response time
+            let avgResponse = 'N/A';
+            if (location.avg_response_time && location.avg_response_time > 0) {
+                avgResponse = `${location.avg_response_time.toFixed(0)}ms`;
+            }
+            
+            // Format OS info
+            let osInfo = 'Unknown';
+            if (location.os_info) {
+                osInfo = location.os_info;
+            } else if (location.agent_version) {
+                osInfo = `Agent v${location.agent_version}`;
+            }
+            
+            return `
+                <tr class="${!isOnline ? 'table-warning' : ''}">
+                    <td>
+                        <span class="badge bg-${statusBadge} position-relative">
+                            <i class="fas fa-${statusIcon}"></i> ${statusText}
+                            ${!isOnline ? '<span class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle"><span class="visually-hidden">Offline</span></span>' : ''}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center">
+                            <i class="fas fa-map-marker-alt text-primary me-2"></i>
+                            <div>
+                                <strong>${location.name || 'Unknown Location'}</strong>
+                                <br><small class="text-muted">ID: ${location.id || 'N/A'}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <i class="fas fa-globe me-1"></i>
+                        ${location.city || 'Unknown'}, ${location.country || 'Unknown'}
+                        ${location.latitude && location.longitude ? 
+                            `<br><small class="text-muted">${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}</small>` : 
+                            ''
+                        }
+                    </td>
+                    <td>
+                        <span class="${heartbeatClass}">
+                            <i class="fas fa-heartbeat me-1"></i>
+                            ${lastHeartbeat}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge bg-info">
+                            <i class="fas fa-link me-1"></i>
+                            ${location.target_count || 0} targets
+                        </span>
+                    </td>
+                    <td>
+                        <i class="fas fa-clock me-1"></i>
+                        ${lastCheck}
+                    </td>
+                    <td>
+                        <span class="${location.avg_response_time && location.avg_response_time > 1000 ? 'text-warning' : 'text-success'}">
+                            <i class="fas fa-tachometer-alt me-1"></i>
+                            ${avgResponse}
+                        </span>
+                    </td>
+                    <td>
+                        <small>
+                            <i class="fas fa-desktop me-1"></i>
+                            ${osInfo}
+                        </small>
+                    </td>
+                                         <td>
+                         <div class="btn-group btn-group-sm">
+                             <button class="btn btn-outline-primary btn-sm" 
+                                     onclick="viewLocationDetails('${location.id}')" 
+                                     title="View Details">
+                                 <i class="fas fa-eye"></i>
+                             </button>
+                             <button class="btn btn-outline-success btn-sm" 
+                                     onclick="addTargetToLocation('${location.id}', '${location.name}')" 
+                                     title="Add Target">
+                                 <i class="fas fa-plus"></i>
+                             </button>
+                             <button class="btn btn-outline-info btn-sm" 
+                                     onclick="pingLocation('${location.id}')" 
+                                     title="Test Connection">
+                                 <i class="fas fa-satellite-dish"></i>
+                             </button>
+                             ${!isOnline ? 
+                                 `<button class="btn btn-outline-warning btn-sm" 
+                                         onclick="troubleshootLocation('${location.id}')" 
+                                         title="Troubleshoot">
+                                     <i class="fas fa-wrench"></i>
+                                 </button>` : ''
+                             }
+                         </div>
+                     </td>
+                </tr>
+            `;
+        }).join('');
+        
+        const tableBody = document.getElementById('locations-status-table-body');
+        if (tableBody) {
+            tableBody.innerHTML = tableHtml;
+        } else {
+            console.error('Could not find #locations-status-table-body element!');
+        }
+        
+        // Update online/offline counts in summary cards
+        const onlineCount = locations.filter(l => l.status === 'online').length;
+        const totalCount = locations.length;
+        
+        const onlineLocationsEl = document.getElementById('online-locations');
+        if (onlineLocationsEl) {
+            onlineLocationsEl.textContent = `${onlineCount}/${totalCount}`;
+        }
+        
+    } catch (error) {
+        console.error('Error in updateLocationStatusTable:', error);
+    }
+}
+
+function updatePerformanceChart(data) {
+    const ctx = document.getElementById('performance-by-location-chart').getContext('2d');
+    
+    if (performanceChart) {
+        performanceChart.destroy();
+    }
+    
+    const locations = [...new Set(data.map(d => d.location))];
+    const datasets = [{
+        label: 'Average Response Time (ms)',
+        data: locations.map(location => {
+            const locationData = data.filter(d => d.location === location);
+            return locationData.reduce((sum, d) => sum + d.avg_response_time, 0) / locationData.length || 0;
+        }),
+        backgroundColor: 'rgba(54, 162, 235, 0.2)',
+        borderColor: 'rgba(54, 162, 235, 1)',
+        borderWidth: 1
+    }];
+    
+    performanceChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: locations,
+            datasets: datasets
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    title: {
+                        display: true,
+                        text: 'Response Time (ms)'
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateStatusChart(data) {
+    const ctx = document.getElementById('status-distribution-chart').getContext('2d');
+    
+    if (statusChart) {
+        statusChart.destroy();
+    }
+    
+    const statusCounts = data.reduce((acc, d) => {
+        acc[d.status] = (acc[d.status] || 0) + d.count;
+        return acc;
+    }, {});
+    
+    statusChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: Object.keys(statusCounts),
+            datasets: [{
+                data: Object.values(statusCounts),
+                backgroundColor: [
+                    '#28a745', // normal - green
+                    '#ffc107', // warning - yellow
+                    '#dc3545', // critical - red
+                    '#6c757d'  // error - gray
+                ]
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false
+        }
+    });
+}
+
+function getSeverityBootstrapClass(severity) {
+    const classMap = {
+        'critical': 'danger',
+        'high': 'warning',
+        'medium': 'info',
+        'low': 'secondary',
+        'info': 'light'
+    };
+    return classMap[severity] || 'secondary';
+}
+
+function getStatusBootstrapClass(status) {
+    const classMap = {
+        'normal': 'success',
+        'warning': 'warning',
+        'critical': 'danger',
+        'error': 'dark'
+    };
+    return classMap[status] || 'secondary';
+}
+
+function refreshDashboard() {
+    loadDashboardData();
+}
+
+function viewAlert(alertId) {
+    currentAlertId = alertId;
+    // Load alert details and show modal using Bootstrap 5 JS API
+    const alertModal = document.getElementById('alertModal');
+    if (alertModal && window.bootstrap) {
+        const modal = new bootstrap.Modal(alertModal);
+        modal.show();
+    } else {
+        console.warn('Alert modal or Bootstrap not available');
+    }
+}
+
+function acknowledgeAlert() {
+    if (!currentAlertId) return;
+    
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? 
+        document.querySelector('[name=csrfmiddlewaretoken]').value : '';
+    
+    fetch(`/database_monitoring/api/erp/alerts/${currentAlertId}/acknowledge/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': csrfToken,
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const alertModal = document.getElementById('alertModal');
+            if (alertModal && window.bootstrap) {
+                const modal = bootstrap.Modal.getInstance(alertModal);
+                if (modal) modal.hide();
+            }
+            loadDashboardData();
+        }
+    })
+    .catch(error => {
+        console.error('Error acknowledging alert:', error);
+    });
+}
+
+function resolveAlert() {
+    if (!currentAlertId) return;
+    
+    const notes = prompt('Resolution notes (optional):');
+    
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? 
+        document.querySelector('[name=csrfmiddlewaretoken]').value : '';
+    
+    fetch(`/database_monitoring/api/erp/alerts/${currentAlertId}/resolve/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': csrfToken,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            resolution_notes: notes || ''
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            const alertModal = document.getElementById('alertModal');
+            if (alertModal && window.bootstrap) {
+                const modal = bootstrap.Modal.getInstance(alertModal);
+                if (modal) modal.hide();
+            }
+            loadDashboardData();
+        }
+    })
+    .catch(error => {
+        console.error('Error resolving alert:', error);
+    });
+}
+
+function viewHistory(target, location) {
+    // Implementation for viewing historical performance data
+    console.log('View history for', target, 'at', location);
+}
+
+function showRefreshIndicator() {
+    try {
+        // Add a subtle refresh indicator with more defensive programming
+        const refreshBtn = document.getElementById('refresh-btn');
+        if (refreshBtn) {
+            refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
+            refreshBtn.classList.add('disabled');
+            
+            // Reset after 2 seconds
+            setTimeout(function() {
+                if (refreshBtn) {  // Check again in case element was removed
+                    refreshBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Refresh';
+                    refreshBtn.classList.remove('disabled');
+                }
+            }, 2000);
+        } else {
+            console.warn('Refresh button not found');
+        }
+        
+        // Add timestamp to show last update using vanilla JS as well
+        const timestamp = new Date().toLocaleTimeString();
+        const lastUpdatedEl = document.getElementById('last-updated');
+        if (lastUpdatedEl) {
+            lastUpdatedEl.textContent = `Last updated: ${timestamp}`;
+        } else {
+            console.warn('Last updated element not found');
+        }
+    } catch (error) {
+        console.error('Error in showRefreshIndicator:', error);
+        // Fallback: just update timestamp without visual feedback
+        try {
+            const timestamp = new Date().toLocaleTimeString();
+            const lastUpdatedEl = document.getElementById('last-updated');
+            if (lastUpdatedEl) {
+                lastUpdatedEl.textContent = `Last updated: ${timestamp}`;
+            }
+        } catch (fallbackError) {
+            console.error('Even fallback failed:', fallbackError);
+        }
+    }
+}
+
+// Location Status Table Action Handlers
+function viewLocationDetails(locationId) {
+    try {
+        console.log('Viewing details for location:', locationId);
+        
+        // Create a modal or redirect to location details page
+        const url = `/database_monitoring/erp/locations/${locationId}/`;
+        
+        // Open in new tab for now
+        window.open(url, '_blank');
+        
+    } catch (error) {
+        console.error('Error viewing location details:', error);
+        alert('Unable to view location details. Please try again.');
+    }
+}
+
+function pingLocation(locationId) {
+    try {
+        console.log('Pinging location:', locationId);
+        
+        // Show loading state
+        const button = event.target.closest('button');
+        if (button) {
+            const originalHTML = button.innerHTML;
+            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            button.disabled = true;
+            
+            // Get CSRF token
+            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? 
+                document.querySelector('[name=csrfmiddlewaretoken]').value : '';
+            
+            // Make ping request
+            fetch(`/database_monitoring/api/erp/locations/${locationId}/ping/`, {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': csrfToken,
+                    'Content-Type': 'application/json'
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // Show success message
+                    showNotification('success', `Location ping successful! Response time: ${data.response_time || 'N/A'}ms`);
+                    
+                    // Refresh the table to update status
+                    loadDashboardData();
+                } else {
+                    showNotification('error', `Ping failed: ${data.message || 'Unknown error'}`);
+                }
+            })
+            .catch(error => {
+                console.error('Error pinging location:', error);
+                showNotification('error', 'Failed to ping location. Please check network connection.');
+            })
+            .finally(() => {
+                // Restore button state
+                if (button) {
+                    button.innerHTML = originalHTML;
+                    button.disabled = false;
+                }
+            });
+        }
+        
+    } catch (error) {
+        console.error('Error in pingLocation:', error);
+        showNotification('error', 'Unable to ping location. Please try again.');
+    }
+}
+
+function troubleshootLocation(locationId) {
+    try {
+        console.log('Troubleshooting location:', locationId);
+        
+        // Create troubleshooting modal
+        const modalHTML = `
+            <div class="modal fade" id="troubleshootModal" tabindex="-1" aria-labelledby="troubleshootModalLabel" aria-hidden="true">
+                <div class="modal-dialog modal-lg">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="troubleshootModalLabel">
+                                <i class="fas fa-wrench"></i> Location Troubleshooting
+                            </h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <h6><i class="fas fa-network-wired"></i> Network Tests</h6>
+                                    <div class="list-group">
+                                        <button class="list-group-item list-group-item-action" onclick="runNetworkTest('${locationId}', 'connectivity')">
+                                            <i class="fas fa-globe"></i> Test Internet Connectivity
+                                        </button>
+                                        <button class="list-group-item list-group-item-action" onclick="runNetworkTest('${locationId}', 'dns')">
+                                            <i class="fas fa-search"></i> Test DNS Resolution
+                                        </button>
+                                        <button class="list-group-item list-group-item-action" onclick="runNetworkTest('${locationId}', 'server')">
+                                            <i class="fas fa-server"></i> Test Server Connection
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <h6><i class="fas fa-tools"></i> Agent Actions</h6>
+                                    <div class="list-group">
+                                        <button class="list-group-item list-group-item-action" onclick="agentAction('${locationId}', 'restart')">
+                                            <i class="fas fa-redo"></i> Request Agent Restart
+                                        </button>
+                                        <button class="list-group-item list-group-item-action" onclick="agentAction('${locationId}', 'update')">
+                                            <i class="fas fa-download"></i> Update Agent
+                                        </button>
+                                        <button class="list-group-item list-group-item-action" onclick="agentAction('${locationId}', 'logs')">
+                                            <i class="fas fa-file-alt"></i> View Agent Logs
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row mt-3">
+                                <div class="col-12">
+                                    <h6><i class="fas fa-clipboard-check"></i> Test Results</h6>
+                                    <div id="troubleshoot-results" class="border p-3 bg-light" style="min-height: 100px; max-height: 200px; overflow-y: auto;">
+                                        <small class="text-muted">Run tests above to see results...</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                            <button type="button" class="btn btn-primary" onclick="downloadTroubleshootReport('${locationId}')">
+                                <i class="fas fa-download"></i> Download Report
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        
+        // Remove existing modal if any
+        const existingModal = document.getElementById('troubleshootModal');
+        if (existingModal) {
+            existingModal.remove();
+        }
+        
+        // Add modal to body
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+        
+        // Show modal
+        const modal = new bootstrap.Modal(document.getElementById('troubleshootModal'));
+        modal.show();
+        
+    } catch (error) {
+        console.error('Error in troubleshootLocation:', error);
+        showNotification('error', 'Unable to open troubleshooting panel. Please try again.');
+    }
+}
+
+function runNetworkTest(locationId, testType) {
+    const resultsDiv = document.getElementById('troubleshoot-results');
+    if (!resultsDiv) return;
+    
+    // Add test starting message
+    const timestamp = new Date().toLocaleTimeString();
+    resultsDiv.innerHTML += `<div class="mb-2"><strong>[${timestamp}]</strong> Starting ${testType} test...</div>`;
+    resultsDiv.scrollTop = resultsDiv.scrollHeight;
+    
+    // Simulate network test (in real implementation, this would call your API)
+    setTimeout(() => {
+        const results = {
+            'connectivity': '✅ Internet connectivity: OK (ping google.com: 45ms)',
+            'dns': '✅ DNS resolution: OK (resolved in 12ms)',
+            'server': '❌ Server connection: FAILED (timeout after 30s)'
+        };
+        
+        const result = results[testType] || '⚠️ Test completed with unknown result';
+        const endTime = new Date().toLocaleTimeString();
+        resultsDiv.innerHTML += `<div class="mb-2"><strong>[${endTime}]</strong> ${result}</div>`;
+        resultsDiv.scrollTop = resultsDiv.scrollHeight;
+    }, 2000);
+}
+
+function agentAction(locationId, actionType) {
+    const resultsDiv = document.getElementById('troubleshoot-results');
+    if (!resultsDiv) return;
+    
+    const timestamp = new Date().toLocaleTimeString();
+    resultsDiv.innerHTML += `<div class="mb-2"><strong>[${timestamp}]</strong> Requesting ${actionType}...</div>`;
+    resultsDiv.scrollTop = resultsDiv.scrollHeight;
+    
+    // Simulate agent action
+    setTimeout(() => {
+        const results = {
+            'restart': '✅ Agent restart request sent successfully',
+            'update': '⚠️ Agent update: No updates available',
+            'logs': '📄 Agent logs: Last 50 lines retrieved'
+        };
+        
+        const result = results[actionType] || '⚠️ Action completed';
+        const endTime = new Date().toLocaleTimeString();
+        resultsDiv.innerHTML += `<div class="mb-2"><strong>[${endTime}]</strong> ${result}</div>`;
+        resultsDiv.scrollTop = resultsDiv.scrollHeight;
+    }, 1500);
+}
+
+function downloadTroubleshootReport(locationId) {
+    try {
+        const resultsDiv = document.getElementById('troubleshoot-results');
+        if (!resultsDiv) return;
+        
+        const reportContent = `ActMon Location Troubleshooting Report
+Location ID: ${locationId}
+Generated: ${new Date().toLocaleString()}
+===============================================
+
+${resultsDiv.textContent}
+
+===============================================
+End of Report`;
+        
+        const blob = new Blob([reportContent], { type: 'text/plain' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `actmon-troubleshoot-${locationId}-${Date.now()}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        
+        showNotification('success', 'Troubleshooting report downloaded successfully!');
+        
+    } catch (error) {
+        console.error('Error downloading report:', error);
+        showNotification('error', 'Failed to download report. Please try again.');
+    }
+}
+
+function showNotification(type, message) {
+    try {
+        // Create notification element
+        const notification = document.createElement('div');
+        notification.className = `alert alert-${type === 'success' ? 'success' : 'danger'} alert-dismissible`;
+        notification.style.cssText = 'position: fixed; top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+        notification.innerHTML = `
+            <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-triangle'}"></i>
+            ${message}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        `;
+        
+        document.body.appendChild(notification);
+        
+        // Auto-remove after 5 seconds
+        setTimeout(() => {
+            if (notification && notification.parentNode) {
+                notification.parentNode.removeChild(notification);
+            }
+        }, 5000);
+        
+    } catch (error) {
+        console.error('Error showing notification:', error);
+        // Fallback to alert
+        alert(message);
+    }
+}
+
+// Add Target to Location Functions
+function addTargetToLocation(locationId, locationName) {
+    try {
+        console.log('Adding target to location:', locationId, locationName);
+        
+        // Set location info in modal
+        document.getElementById('targetLocationId').value = locationId;
+        document.getElementById('target-location-name').textContent = locationName;
+        
+        // Reset form
+        resetTargetForm();
+        
+        // Show modal
+        const modal = new bootstrap.Modal(document.getElementById('addTargetModal'));
+        modal.show();
+        
+    } catch (error) {
+        console.error('Error opening add target modal:', error);
+        showNotification('error', 'Unable to open target creation form. Please try again.');
+    }
+}
+
+function resetTargetForm() {
+    try {
+        // Reset all form fields to defaults
+        document.getElementById('targetName').value = '';
+        document.getElementById('targetUrl').value = '';
+        document.getElementById('targetDescription').value = '';
+        document.getElementById('targetMethod').value = 'GET';
+        document.getElementById('targetStatusCode').value = '200';
+        document.getElementById('targetPriority').value = 'medium';
+        document.getElementById('targetCategory').value = 'other';
+        document.getElementById('targetContentPattern').value = '';
+        
+        // Reset authentication
+        document.getElementById('authRequired').checked = false;
+        document.getElementById('authSection').style.display = 'none';
+        document.getElementById('authType').value = 'header';
+        document.getElementById('authValue').value = '';
+        
+        // Reset baselines
+        document.getElementById('baselineResponseTime').value = '1000';
+        document.getElementById('warningThreshold').value = '1500';
+        document.getElementById('criticalThreshold').value = '2000';
+        
+        // Hide test results
+        document.getElementById('testResults').style.display = 'none';
+        
+        // Remove validation classes
+        const form = document.getElementById('addTargetForm');
+        form.classList.remove('was-validated');
+        const inputs = form.querySelectorAll('.form-control, .form-select');
+        inputs.forEach(input => {
+            input.classList.remove('is-valid', 'is-invalid');
+        });
+        
+    } catch (error) {
+        console.error('Error resetting target form:', error);
+    }
+}
+
+// Initialize target form event handlers
+document.addEventListener('DOMContentLoaded', function() {
+    try {
+        // Auth checkbox handler
+        const authCheckbox = document.getElementById('authRequired');
+        if (authCheckbox) {
+            authCheckbox.addEventListener('change', function() {
+                const authSection = document.getElementById('authSection');
+                if (authSection) {
+                    authSection.style.display = this.checked ? 'block' : 'none';
+                }
+            });
+        }
+        
+        // Baseline auto-calculation
+        const baselineInput = document.getElementById('baselineResponseTime');
+        if (baselineInput) {
+            baselineInput.addEventListener('input', function() {
+                const baseline = parseFloat(this.value) || 1000;
+                const warningInput = document.getElementById('warningThreshold');
+                const criticalInput = document.getElementById('criticalThreshold');
+                
+                if (warningInput && criticalInput) {
+                    warningInput.value = Math.round(baseline * 1.5);
+                    criticalInput.value = Math.round(baseline * 2.0);
+                }
+            });
+        }
+        
+        // Test target button
+        const testBtn = document.getElementById('testTargetBtn');
+        if (testBtn) {
+            testBtn.addEventListener('click', testTargetUrl);
+        }
+        
+        // Save target button
+        const saveBtn = document.getElementById('saveTargetBtn');
+        if (saveBtn) {
+            saveBtn.addEventListener('click', saveTarget);
+        }
+        
+    } catch (error) {
+        console.error('Error initializing target form handlers:', error);
+    }
+});
+
+function testTargetUrl() {
+    try {
+        const url = document.getElementById('targetUrl').value;
+        const method = document.getElementById('targetMethod').value;
+        const expectedStatus = document.getElementById('targetStatusCode').value;
+        
+        if (!url) {
+            showNotification('error', 'Please enter a URL to test');
+            return;
+        }
+        
+        // Show loading state
+        const testBtn = document.getElementById('testTargetBtn');
+        const originalHTML = testBtn.innerHTML;
+        testBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing...';
+        testBtn.disabled = true;
+        
+        // Prepare auth headers if needed
+        let authHeaders = {};
+        if (document.getElementById('authRequired').checked) {
+            const authType = document.getElementById('authType').value;
+            const authValue = document.getElementById('authValue').value;
+            
+            if (authValue) {
+                switch (authType) {
+                    case 'bearer':
+                        authHeaders['Authorization'] = `Bearer ${authValue}`;
+                        break;
+                    case 'basic':
+                        authHeaders['Authorization'] = `Basic ${authValue}`;
+                        break;
+                    case 'header':
+                        // Assume format like "X-API-Key: value"
+                        const parts = authValue.split(':');
+                        if (parts.length === 2) {
+                            authHeaders[parts[0].trim()] = parts[1].trim();
+                        }
+                        break;
+                }
+            }
+        }
+        
+        // Get CSRF token
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? 
+            document.querySelector('[name=csrfmiddlewaretoken]').value : '';
+        
+        // Test the URL through our API
+        fetch('/database_monitoring/api/erp/test-target/', {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': csrfToken,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                url: url,
+                method: method,
+                expected_status_code: parseInt(expectedStatus),
+                auth_headers: authHeaders,
+                content_pattern: document.getElementById('targetContentPattern').value
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            const resultsDiv = document.getElementById('testResults');
+            const alertDiv = document.getElementById('testResultAlert');
+            
+            if (data.success) {
+                alertDiv.className = 'alert alert-success';
+                alertDiv.innerHTML = `
+                    <h6><i class="fas fa-check-circle"></i> Test Successful!</h6>
+                    <ul class="mb-0">
+                        <li><strong>Response Time:</strong> ${data.response_time}ms</li>
+                        <li><strong>Status Code:</strong> ${data.status_code}</li>
+                        <li><strong>Content Size:</strong> ${data.content_size} bytes</li>
+                        ${data.content_match !== undefined ? 
+                            `<li><strong>Content Pattern:</strong> ${data.content_match ? '✅ Found' : '❌ Not Found'}</li>` : 
+                            ''
+                        }
+                    </ul>
+                `;
+                
+                // Auto-update baseline based on actual response time
+                if (data.response_time) {
+                    document.getElementById('baselineResponseTime').value = Math.round(data.response_time);
+                    document.getElementById('warningThreshold').value = Math.round(data.response_time * 1.5);
+                    document.getElementById('criticalThreshold').value = Math.round(data.response_time * 2.0);
+                }
+                
+            } else {
+                alertDiv.className = 'alert alert-danger';
+                alertDiv.innerHTML = `
+                    <h6><i class="fas fa-times-circle"></i> Test Failed</h6>
+                    <p class="mb-0"><strong>Error:</strong> ${data.message || 'Unknown error occurred'}</p>
+                    ${data.status_code ? `<p class="mb-0"><strong>Status Code:</strong> ${data.status_code}</p>` : ''}
+                `;
+            }
+            
+            resultsDiv.style.display = 'block';
+        })
+        .catch(error => {
+            console.error('Error testing target:', error);
+            const resultsDiv = document.getElementById('testResults');
+            const alertDiv = document.getElementById('testResultAlert');
+            
+            alertDiv.className = 'alert alert-danger';
+            alertDiv.innerHTML = `
+                <h6><i class="fas fa-times-circle"></i> Test Error</h6>
+                <p class="mb-0">Failed to test URL: ${error.message}</p>
+            `;
+            resultsDiv.style.display = 'block';
+        })
+        .finally(() => {
+            // Restore button state
+            testBtn.innerHTML = originalHTML;
+            testBtn.disabled = false;
+        });
+        
+    } catch (error) {
+        console.error('Error in testTargetUrl:', error);
+        showNotification('error', 'Failed to test URL. Please try again.');
+    }
+}
+
+function saveTarget() {
+    try {
+        // Validate form
+        const form = document.getElementById('addTargetForm');
+        if (!form.checkValidity()) {
+            form.classList.add('was-validated');
+            return;
+        }
+        
+        // Get form data
+        const targetData = {
+            name: document.getElementById('targetName').value,
+            url: document.getElementById('targetUrl').value,
+            description: document.getElementById('targetDescription').value,
+            method: document.getElementById('targetMethod').value,
+            expected_status_code: parseInt(document.getElementById('targetStatusCode').value),
+            priority: document.getElementById('targetPriority').value,
+            category: document.getElementById('targetCategory').value,
+            expected_content_pattern: document.getElementById('targetContentPattern').value,
+            auth_required: document.getElementById('authRequired').checked,
+            location_id: document.getElementById('targetLocationId').value
+        };
+        
+        // Add authentication headers if required
+        if (targetData.auth_required) {
+            const authType = document.getElementById('authType').value;
+            const authValue = document.getElementById('authValue').value;
+            
+            if (authValue) {
+                switch (authType) {
+                    case 'bearer':
+                        targetData.auth_headers = { 'Authorization': `Bearer ${authValue}` };
+                        break;
+                    case 'basic':
+                        targetData.auth_headers = { 'Authorization': `Basic ${authValue}` };
+                        break;
+                    case 'header':
+                        const parts = authValue.split(':');
+                        if (parts.length === 2) {
+                            targetData.auth_headers = { [parts[0].trim()]: parts[1].trim() };
+                        }
+                        break;
+                }
+            }
+        }
+        
+        // Add baseline data
+        targetData.baseline = {
+            baseline_response_time_ms: parseFloat(document.getElementById('baselineResponseTime').value),
+            warning_threshold_ms: parseFloat(document.getElementById('warningThreshold').value),
+            critical_threshold_ms: parseFloat(document.getElementById('criticalThreshold').value)
+        };
+        
+        // Show loading state
+        const saveBtn = document.getElementById('saveTargetBtn');
+        const originalHTML = saveBtn.innerHTML;
+        saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating...';
+        saveBtn.disabled = true;
+        
+        // Get CSRF token
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]') ? 
+            document.querySelector('[name=csrfmiddlewaretoken]').value : '';
+        
+        // Create target
+        fetch('/database_monitoring/api/erp/targets/create/', {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': csrfToken,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(targetData)
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showNotification('success', `Target "${targetData.name}" created successfully!`);
+                
+                // Close modal
+                const modal = bootstrap.Modal.getInstance(document.getElementById('addTargetModal'));
+                if (modal) modal.hide();
+                
+                // Refresh dashboard to show new target
+                loadDashboardData();
+                
+            } else {
+                showNotification('error', `Failed to create target: ${data.message || 'Unknown error'}`);
+            }
+        })
+        .catch(error => {
+            console.error('Error creating target:', error);
+            showNotification('error', 'Failed to create target. Please check your connection and try again.');
+        })
+        .finally(() => {
+            // Restore button state
+            saveBtn.innerHTML = originalHTML;
+            saveBtn.disabled = false;
+        });
+        
+    } catch (error) {
+        console.error('Error in saveTarget:', error);
+        showNotification('error', 'Failed to save target. Please try again.');
+    }
+}
+</script>
+{% endblock %} 

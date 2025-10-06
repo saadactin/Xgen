@@ -1,0 +1,6 @@
+projectKey=sjkbabjc
+serverUrl=http://localhost:9000
+serverVersion=25.9.0.112764
+dashboardUrl=http://localhost:9000/dashboard?id=sjkbabjc
+ceTaskId=11e63e93-d06b-4585-8cb9-fe5771b69051
+ceTaskUrl=http://localhost:9000/api/ce/task?id=11e63e93-d06b-4585-8cb9-fe5771b69051

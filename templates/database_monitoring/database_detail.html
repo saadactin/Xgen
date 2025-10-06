@@ -1,0 +1,3238 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ database.name }} - Database Monitoring{% endblock %}
+
+{% block extra_css %}
+<style>
+    .metric-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    .metric-good { border-left-color: #28a745; }
+    .metric-warning { border-left-color: #ffc107; }
+    .metric-danger { border-left-color: #dc3545; }
+    .metric-info { border-left-color: #17a2b8; }
+    
+    .chart-container {
+        position: relative;
+        height: 150px;
+        margin-bottom: 10px;
+    }
+    
+    .chart-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 12px;
+        margin-bottom: 15px;
+    }
+    
+    .chart-grid .card {
+        margin-bottom: 0;
+    }
+    
+    .chart-grid .card-body {
+        padding: 10px;
+    }
+    
+    .chart-grid .card-header {
+        padding: 8px 12px;
+    }
+    
+    .chart-grid .card-header h6 {
+        font-size: 14px;
+        margin: 0;
+    }
+    
+    /* Compact layout for monitoring */
+    .monitoring-layout {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 15px;
+        margin-bottom: 15px;
+    }
+    
+    @media (max-width: 768px) {
+        .monitoring-layout {
+            grid-template-columns: 1fr;
+        }
+    }
+    
+    .wait-stats-item {
+        display: flex;
+        justify-content: between;
+        align-items: center;
+        padding: 8px 12px;
+        margin-bottom: 5px;
+        border-left: 3px solid;
+        background-color: #f8f9fa;
+    }
+    
+    .blocking-item {
+        border: 1px solid #dee2e6;
+        border-radius: 5px;
+        padding: 10px;
+        margin-bottom: 10px;
+        background: white;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-database me-2"></i>{{ database.name }}
+                        <span class="badge bg-{% if database.is_online %}success{% else %}danger{% endif %} ms-2">
+                            {% if database.is_online %}Online{% else %}Offline{% endif %}
+                        </span>
+                    </h1>
+                    <p class="text-muted mb-0">
+                        Server: <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="text-decoration-none">{{ server.name }}</a> • 
+                        Size: {{ database.size_mb|floatformat:1 }} MB • 
+                        Owner: {{ database.owner|default:"Unknown" }}
+                    </p>
+                </div>
+                <div>
+                    <div class="btn-group" role="group">
+                        {% if user.has_admin_access or user in server.assigned_admins.all %}
+                        <button type="button" class="btn btn-outline-success" onclick="collectDatabaseMetrics()">
+                            <i class="fas fa-sync-alt me-1"></i>Collect Metrics
+                        </button>
+                        {% endif %}
+                        <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="btn btn-outline-secondary">
+                            <i class="fas fa-arrow-left me-1"></i>Back to Server
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Current Metrics Overview -->
+    {% if latest_metrics %}
+    <div class="row mb-4">
+        <div class="col-xl-3 col-md-6 mb-3">
+            <div class="card metric-card {% if latest_metrics.current_sessions > 50 %}metric-warning{% elif latest_metrics.current_sessions > 100 %}metric-danger{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">Current Sessions</div>
+                            <div class="h5 mb-0 font-weight-bold">{{ latest_metrics.current_sessions }}</div>
+                            <div class="small text-muted">Active: {{ latest_metrics.active_sessions }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-users fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-3">
+            <div class="card metric-card {% if database.size_mb > 5000 %}metric-warning{% elif database.size_mb > 10000 %}metric-danger{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">Database Size</div>
+                            <div class="h5 mb-0 font-weight-bold">{{ database.size_mb|floatformat:1 }} MB</div>
+                            <div class="small text-muted">{{ database.name }} database</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-database fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+
+        <div class="col-xl-3 col-md-6 mb-3">
+            <div class="card metric-card {% if latest_metrics.blocked_sessions > 0 %}metric-danger{% else %}metric-good{% endif %} h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-uppercase mb-1">Blocked Sessions</div>
+                            <div class="h5 mb-0 font-weight-bold">{{ latest_metrics.blocked_sessions }}</div>
+                            <div class="small text-muted">Sleeping: {{ latest_metrics.sleeping_sessions }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-lock fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Charts Grid -->
+    {% if has_data %}
+    <div class="monitoring-layout">
+        <!-- 1. Current Sessions Chart -->
+        <div class="card shadow">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-users me-2"></i>Current Sessions
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="sessionsChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. Database File Size Chart -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-database me-2"></i>Database File Size
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="loadDatabaseFileSizes()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="driveChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. CPU Related Wait Stats -->
+        <div class="card shadow">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-microchip me-2"></i>CPU Related Wait Stats
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="cpuWaitChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. CPU Scheduler Tasks -->
+        <div class="card shadow">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-tasks me-2"></i>CPU Scheduler Tasks
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="schedulerChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. CPU Batch vs Compilations -->
+        <div class="card shadow">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-cogs me-2"></i>CPU Batch vs Compilations
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="batchCompilationChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6. Memory Utilization -->
+        <div class="card shadow">
+            <div class="card-header py-3">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-memory me-2"></i>SQL Server Memory Utilization
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="memoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 7. Disk I/O Usage by Database -->
+        <div class="card shadow">
+            <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary" style="font-size: 14px;">
+                    <i class="fas fa-chart-bar me-2"></i>Disk I/O Usage
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshDiskIOUsage()">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+            </div>
+            <div class="card-body" style="padding: 10px; max-height: 220px; overflow-y: auto;">
+                <div class="chart-container">
+                    <canvas id="diskIOUsageChart"></canvas>
+                </div>
+                <div id="diskIODetails" class="mt-2">
+                    <!-- Disk I/O details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 10. Wait Statistics - Resources and Total Wait Time -->
+        <div class="card shadow">
+            <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary" style="font-size: 14px;">
+                    <i class="fas fa-stopwatch me-2"></i>Query Store Wait Stats
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshQueryStoreWaitStats()">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+            </div>
+            <div class="card-body" style="padding: 10px; max-height: 220px; overflow-y: auto;">
+                <div class="chart-container">
+                    <canvas id="queryStoreWaitStatsChart"></canvas>
+                </div>
+                <div id="queryStoreWaitDetails" class="mt-2">
+                    <!-- Query store wait details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 11. Wait Statistics with Category -->
+        <div class="card shadow">
+            <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary" style="font-size: 14px;">
+                    <i class="fas fa-chart-pie me-2"></i>Wait Statistics with Category
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshWaitStatsWithCategory()">
+                    <i class="fas fa-sync-alt"></i>
+                </button>
+            </div>
+            <div class="card-body" style="padding: 10px; max-height: 220px; overflow-y: auto;">
+                <div class="chart-container">
+                    <canvas id="waitStatsWithCategoryChart"></canvas>
+                </div>
+                <div id="waitStatsWithCategoryDetails" class="mt-2">
+                    <!-- Wait stats with category details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 12. Table Index Fragmentation -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-puzzle-piece me-2"></i>Table Index Fragmentation
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshIndexFragmentation()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="indexFragmentationChart"></canvas>
+                </div>
+                <div id="indexFragmentationDetails" class="mt-3">
+                    <!-- Index fragmentation details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 13. Database Stale Stats -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-chart-bar me-2"></i>Database Stale Stats
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshStaleStats()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="staleStatsChart"></canvas>
+                </div>
+                <div id="staleStatsDetails" class="mt-3">
+                    <!-- Stale stats details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 14. Execution Trend -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-chart-line me-2"></i>Execution Trend
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshExecutionTrend()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="executionTrendChart"></canvas>
+                </div>
+                <div id="executionTrendDetails" class="mt-3">
+                    <!-- Execution trend details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 15. Parameter Sniffing Queries -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-search me-2"></i>Parameter Sniffing Queries
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshParameterSniffing()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="parameterSniffingChart"></canvas>
+                </div>
+                <div id="parameterSniffingDetails" class="mt-3">
+                    <!-- Parameter sniffing details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 16. Query Performance History - Plan Change -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-history me-2"></i>Query Performance History - Plan Change
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshPlanChange()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="planChangeChart"></canvas>
+                </div>
+                <div id="planChangeDetails" class="mt-3">
+                    <!-- Plan change details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 17. Trivial Plan -->
+        <div class="card shadow">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="m-0 font-weight-bold text-primary">
+                    <i class="fas fa-code me-2"></i>Trivial Plan
+                </h6>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshTrivialPlan()">
+                    <i class="fas fa-sync-alt me-1"></i>Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="chart-container">
+                    <canvas id="trivialPlanChart"></canvas>
+                </div>
+                <div id="trivialPlanDetails" class="mt-3">
+                    <!-- Trivial plan details will be populated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Wait Statistics (Full Width) -->
+        <div class="card shadow">
+            <div class="card-header py-2">
+                <h6 class="m-0 font-weight-bold text-primary" style="font-size: 14px;">
+                    <i class="fas fa-hourglass-half me-2"></i>Wait Statistics
+                </h6>
+            </div>
+            <div class="card-body" style="padding: 10px; max-height: 200px; overflow-y: auto;">
+                <div id="waitStatsContainer">
+                    <div class="text-center text-muted py-2">
+                        <i class="fas fa-spinner fa-spin"></i> Loading...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% else %}
+    <!-- No Data Available -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-body text-center py-5">
+                    <i class="fas fa-chart-line fa-4x text-muted mb-3"></i>
+                    <h4 class="text-muted">No Database Metrics Available</h4>
+                    <p class="text-muted">Database-specific monitoring requires live metrics collection.</p>
+                    <p class="small text-muted">Click "Collect Metrics" to gather comprehensive database performance data.</p>
+                    {% if user.has_admin_access or user in server.assigned_admins.all %}
+                    <button class="btn btn-primary btn-lg" onclick="collectDatabaseMetrics()">
+                        <i class="fas fa-sync-alt me-2"></i>Collect Database Metrics
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{{ database.id|json_script:"database-id" }}
+{{ time_range_hours|json_script:"time-range-hours" }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendor/chartjs/chart.min.js' %}" onerror="this.onerror=null; this.src='https://cdn.jsdelivr.net/npm/chart.js';"></script>
+<script>
+// Chart.js configuration for latest version
+Chart.defaults.font.family = 'Nunito, -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
+Chart.defaults.color = '#858796';
+
+// Chart instances
+let charts = {};
+
+// Auto-refresh system with actual database metric collection
+let databaseAutoCollectEnabled = true;
+let databaseChartRefreshInterval;
+let databaseMetricCollectionInterval;
+
+// Load initial data
+loadDatabaseData();
+
+function loadDatabaseData() {
+    const databaseIdElement = document.getElementById('database-id');
+    const hoursElement = document.getElementById('time-range-hours');
+    
+    if (!databaseIdElement) {
+        console.error('Database ID element not found');
+        return;
+    }
+    
+    const databaseId = JSON.parse(databaseIdElement.textContent);
+    const hours = hoursElement ? JSON.parse(hoursElement.textContent) : 24;
+    
+    // Use background endpoint for chart data - no authentication required
+    fetch(`/database/database/${databaseId}/metrics-bg/?hours=${hours}`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (!data.has_data) {
+                showNoDataMessage(data.message || 'No database metrics available');
+            } else {
+                createCharts(data);
+                    updateWaitStats(data.wait_stats);
+                console.log('✅ Database charts updated successfully');
+            }
+        })
+        .catch(error => {
+            console.error('Error loading database data:', error);
+            showNoDataMessage('Unable to load database metrics. Please collect metrics first.');
+        });
+}
+
+function showNoDataMessage(message) {
+    console.log('No data available:', message);
+}
+
+function createCharts(data) {
+    // Destroy existing charts
+    Object.values(charts).forEach(chart => {
+        if (chart) chart.destroy();
+    });
+    charts = {};
+
+    // Prepare timestamps
+    const timestamps = data.sessions_data.timestamps.map(ts => {
+        const date = new Date(ts);
+        return date.toLocaleTimeString('en-US', { 
+            hour: '2-digit', 
+            minute: '2-digit',
+            month: 'short',
+            day: 'numeric'
+        });
+    });
+
+    // 1. Current Sessions Chart
+    charts.sessions = new Chart(document.getElementById('sessionsChart'), {
+        type: 'line',
+        data: {
+            labels: timestamps,
+            datasets: [
+                {
+                    label: 'Current Sessions',
+                    data: data.sessions_data.current_sessions,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'Active Sessions',
+                    data: data.sessions_data.active_sessions,
+                    borderColor: '#2ecc71',
+                    backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'Blocked Sessions',
+                    data: data.sessions_data.blocked_sessions,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    fill: false
+                }
+            ]
+        },
+        options: getDefaultChartOptions('Sessions Count')
+    });
+
+    // 2. Database File Size Chart - Load database file sizes
+    loadDatabaseFileSizes();
+
+    // 3. CPU Wait Stats Chart
+    charts.cpuWait = new Chart(document.getElementById('cpuWaitChart'), {
+        type: 'line',
+        data: {
+            labels: timestamps,
+            datasets: [
+                {
+                    label: 'CPU Wait Time (ms)',
+                    data: data.cpu_wait_data.cpu_wait_time_ms,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'Signal Wait Time (ms)',
+                    data: data.cpu_wait_data.cpu_signal_wait_time_ms,
+                    borderColor: '#f39c12',
+                    backgroundColor: 'rgba(243, 156, 18, 0.1)',
+                    fill: false
+                }
+            ]
+        },
+        options: getDefaultChartOptions('Wait Time (ms)')
+    });
+
+    // 4. CPU Scheduler Tasks Chart
+    charts.scheduler = new Chart(document.getElementById('schedulerChart'), {
+        type: 'line',
+        data: {
+            labels: timestamps,
+            datasets: [
+                {
+                    label: 'Scheduler Tasks',
+                    data: data.scheduler_data.scheduler_tasks,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'Runnable Tasks',
+                    data: data.scheduler_data.runnable_tasks,
+                    borderColor: '#2ecc71',
+                    backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'Work Dispatched',
+                    data: data.scheduler_data.work_dispatched,
+                    borderColor: '#9b59b6',
+                    backgroundColor: 'rgba(155, 89, 182, 0.1)',
+                    fill: false
+                }
+            ]
+        },
+        options: getDefaultChartOptions('Task Count')
+    });
+
+    // 5. Batch vs Compilations Chart
+    charts.batchCompilation = new Chart(document.getElementById('batchCompilationChart'), {
+        type: 'line',
+        data: {
+            labels: timestamps,
+            datasets: [
+                {
+                    label: 'Batch Requests/sec',
+                    data: data.batch_compilation_data.batch_requests,
+                    borderColor: '#2ecc71',
+                    backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'SQL Compilations/sec',
+                    data: data.batch_compilation_data.sql_compilations,
+                    borderColor: '#f39c12',
+                    backgroundColor: 'rgba(243, 156, 18, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'SQL Re-Compilations/sec',
+                    data: data.batch_compilation_data.sql_recompilations,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    fill: false
+                }
+            ]
+        },
+        options: getDefaultChartOptions('Requests/Second')
+    });
+
+    // 6. Memory Utilization Chart
+    charts.memory = new Chart(document.getElementById('memoryChart'), {
+        type: 'line',
+        data: {
+            labels: timestamps,
+            datasets: [
+                {
+                    label: 'Buffer Pool (MB)',
+                    data: data.memory_data.buffer_pool_mb,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    fill: false
+                },
+                {
+                    label: 'Plan Cache (MB)',
+                    data: data.memory_data.plan_cache_mb,
+                    borderColor: '#2ecc71',
+                    backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                    fill: false
+                }
+            ]
+        },
+        options: getDefaultChartOptions('Memory (MB)')
+    });
+
+
+
+}
+
+function getDefaultChartOptions(yAxisLabel, yAxisConfig = {}) {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+            x: {
+                display: true,
+                title: {
+                    display: true,
+                    text: 'Time'
+                },
+                ticks: {
+                    maxTicksLimit: 8,
+                    maxRotation: 45
+                }
+            },
+            y: {
+                display: true,
+                beginAtZero: true,
+                title: {
+                    display: true,
+                    text: yAxisLabel
+                },
+                ...yAxisConfig
+            }
+        },
+        plugins: {
+            legend: {
+                display: true,
+                position: 'top'
+            }
+        }
+    };
+}
+
+function updateWaitStats(waitStats) {
+    const container = document.getElementById('waitStatsContainer');
+    if (!waitStats || waitStats.length === 0) {
+        container.innerHTML = '<div class="text-center text-muted py-3"><i class="fas fa-info-circle"></i> No wait statistics available</div>';
+        return;
+    }
+
+    let html = '';
+    waitStats.forEach((stat, index) => {
+        const intensity = Math.min(stat.total_wait / Math.max(...waitStats.map(s => s.total_wait)) * 100, 100);
+        const color = intensity > 70 ? '#e74c3c' : intensity > 40 ? '#f39c12' : '#2ecc71';
+        
+        html += `
+            <div class="wait-stats-item" style="border-left-color: ${color}">
+                <div class="flex-grow-1">
+                    <strong>${stat.wait_type}</strong>
+                    <br><small class="text-muted">${stat.total_tasks} tasks</small>
+                </div>
+                <div class="text-end">
+                    <strong>${(stat.total_wait / 1000).toFixed(1)}s</strong>
+                    <br><small class="text-muted">wait time</small>
+                </div>
+            </div>
+        `;
+    });
+    
+    container.innerHTML = html;
+}
+
+
+
+// Chart refresh every 30 seconds (display only)
+databaseChartRefreshInterval = setInterval(loadDatabaseData, 30000);
+
+// Database metric collection every 2 minutes (actual data collection)
+databaseMetricCollectionInterval = setInterval(() => {
+    if (databaseAutoCollectEnabled) {
+        collectDatabaseMetricsInBackground();
+    }
+}, 120000); // 2 minutes
+
+function collectDatabaseMetricsInBackground() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    // Get CSRF token if available
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
+    
+    // Build headers
+    const headers = {
+        'Content-Type': 'application/x-www-form-urlencoded',
+    };
+    
+    // Add CSRF token if available (fallback for Django middleware)
+    if (csrfToken) {
+        headers['X-CSRFToken'] = csrfToken;
+    }
+    
+    // Use the background endpoint
+    fetch(`/database/database/${databaseId}/collect-metrics-bg/`, {
+        method: 'POST',
+        headers: headers
+    })
+    .then(response => {
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        return response.json();
+    })
+    .then(data => {
+        if (data && data.success) {
+            console.log('✅ Background database metrics collected:', data.message);
+            updateDatabaseLastUpdatedTime();
+            // Refresh charts with new data
+            setTimeout(loadDatabaseData, 2000); // Wait 2 seconds for DB to process
+        } else if (data) {
+            console.warn('⚠️ Background database metric collection failed:', data.message);
+            // For connection errors, keep trying
+            if (data.error_type === 'ConnectionError') {
+                console.log('🔄 Connection issue, will retry on next cycle...');
+            } else {
+                // For other errors, disable auto-collection
+                databaseAutoCollectEnabled = false;
+                updateDatabaseAutoCollectionStatus(`❌ Collection failed: ${data.error_type}`);
+            }
+        }
+    })
+    .catch(error => {
+        console.error('❌ Background database metric collection error:', error);
+        // Don't disable on network errors, they might be temporary
+        if (error.message.includes('Failed to fetch')) {
+            console.log('🌐 Network error, will retry on next cycle...');
+        } else {
+            databaseAutoCollectEnabled = false;
+            updateDatabaseAutoCollectionStatus('❌ Network error - auto-collection disabled');
+        }
+    });
+}
+
+function updateDatabaseLastUpdatedTime() {
+    const indicators = document.querySelectorAll('.database-last-updated');
+    const now = new Date().toLocaleTimeString();
+    indicators.forEach(indicator => {
+        indicator.textContent = `Last updated: ${now}`;
+    });
+}
+
+function updateDatabaseAutoCollectionStatus(status) {
+    const indicators = document.querySelectorAll('.database-last-updated');
+    indicators.forEach(indicator => {
+        indicator.textContent = status;
+        indicator.className = 'text-warning database-last-updated ms-2';
+    });
+}
+
+function toggleDatabaseAutoCollection() {
+    databaseAutoCollectEnabled = !databaseAutoCollectEnabled;
+    const btn = document.getElementById('databaseAutoCollectToggle');
+    if (databaseAutoCollectEnabled) {
+        btn.innerHTML = '<i class="fas fa-pause me-1"></i>Pause Auto-Collect';
+        btn.className = 'btn btn-outline-warning btn-sm';
+        console.log('🔄 Database auto-collection enabled');
+    } else {
+        btn.innerHTML = '<i class="fas fa-play me-1"></i>Resume Auto-Collect';
+        btn.className = 'btn btn-outline-success btn-sm';
+        console.log('⏸️ Database auto-collection paused');
+    }
+}
+
+// Initialize when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('🔧 Database detail page initialized');
+    
+    const headerButtons = document.querySelector('.btn-group[role="group"]');
+    if (headerButtons) {
+        const toggleButton = document.createElement('button');
+        toggleButton.id = 'databaseAutoCollectToggle';
+        toggleButton.type = 'button';
+        toggleButton.className = 'btn btn-outline-warning btn-sm';
+        toggleButton.innerHTML = '<i class="fas fa-pause me-1"></i>Pause Auto-Collect';
+        toggleButton.onclick = toggleDatabaseAutoCollection;
+        toggleButton.title = 'Toggle automatic database metric collection (every 2 minutes)';
+        
+        // Insert before the "Back to Server" button
+        const backButton = headerButtons.children[headerButtons.children.length - 1];
+        headerButtons.insertBefore(toggleButton, backButton);
+        
+        // Add debug button
+        const debugButton = document.createElement('button');
+        debugButton.type = 'button';
+        debugButton.className = 'btn btn-outline-info btn-sm';
+        debugButton.innerHTML = '<i class="fas fa-bug me-1"></i>Debug';
+        debugButton.onclick = debugDatabaseMetrics;
+        debugButton.title = 'Debug database metric collection';
+        headerButtons.insertBefore(debugButton, backButton);
+        
+        // Add last updated indicator
+        const lastUpdated = document.createElement('small');
+        lastUpdated.className = 'text-muted database-last-updated ms-2';
+        lastUpdated.textContent = 'Auto-collecting every 2 min';
+        headerButtons.parentElement.appendChild(lastUpdated);
+    }
+    
+    // Load initial data
+    console.log('📊 Loading initial database data...');
+    loadDatabaseData();
+    
+    // Load new enhanced charts
+    setTimeout(() => {
+        console.log('📊 Loading enhanced database charts...');
+        refreshDiskIOUsage();
+        refreshQueryStoreWaitStats();
+        refreshWaitStatsWithCategory();
+        refreshIndexFragmentation();
+        refreshStaleStats();
+        refreshExecutionTrend();
+        refreshParameterSniffing();
+        refreshPlanChange();
+        refreshTrivialPlan();
+
+    }, 2000);
+    
+    // Check if we have recent data, if not, trigger immediate collection
+    setTimeout(() => {
+        const noDataMessage = document.querySelector('.fa-chart-line.fa-4x');
+        if (noDataMessage) {
+            console.log('⚠️ No recent data found, triggering immediate collection...');
+            collectDatabaseMetricsInBackground();
+        }
+    }, 3000);
+});
+
+function debugDatabaseMetrics() {
+    console.log('🐛 DEBUG: Database metrics collection');
+    
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    console.log(`Debug info:
+    - Database ID: ${databaseId}
+    - User authenticated: ${document.querySelector('[name=csrfmiddlewaretoken]') ? 'Yes' : 'No'}
+    - CSRF token present: ${document.querySelector('[name=csrfmiddlewaretoken]')?.value ? 'Yes' : 'No'}
+    - Auto-collect enabled: ${databaseAutoCollectEnabled}
+    - Current time: ${new Date().toISOString()}
+    `);
+    
+    // Test authentication with a simple GET request first
+    fetch(`/database/database/${databaseId}/metrics/?hours=1`)
+        .then(response => {
+            console.log(`✅ Metrics API test: ${response.status} ${response.statusText}`);
+            if (response.status === 302 || response.status === 401) {
+                alert('❌ Authentication issue detected!\nYou may need to log in again.');
+                return;
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data) {
+                console.log('✅ Metrics API response:', data);
+                alert(`✅ Authentication OK!\n\nHas data: ${data.has_data}\nDatabase: ${data.database_name || 'Unknown'}`);
+                
+                // Now test collection
+                collectDatabaseMetricsInBackground();
+            }
+        })
+        .catch(error => {
+            console.error('❌ Debug test failed:', error);
+            alert(`❌ Debug test failed: ${error.message}`);
+        });
+}
+
+// Clean up intervals when page unloads
+window.addEventListener('beforeunload', function() {
+    if (databaseChartRefreshInterval) clearInterval(databaseChartRefreshInterval);
+    if (databaseMetricCollectionInterval) clearInterval(databaseMetricCollectionInterval);
+});
+
+// Functions for new charts
+function refreshDiskIOUsage() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/disk-io-usage/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const diskIOData = Array.isArray(data.disk_io_data) ? data.disk_io_data : [];
+                updateDiskIOChart(diskIOData);
+                updateDiskIODetails(diskIOData);
+            } else {
+                console.error('Failed to load disk I/O data:', data ? data.error : 'Unknown error');
+                updateDiskIOChart([]);
+                updateDiskIODetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading disk I/O data:', error);
+            updateDiskIOChart([]);
+            updateDiskIODetails([]);
+        });
+}
+
+function refreshQueryStoreWaitStats() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/query-store-wait-stats/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const waitStatsData = Array.isArray(data.wait_stats_data) ? data.wait_stats_data : [];
+                updateQueryStoreWaitStatsChart(waitStatsData);
+                updateQueryStoreWaitDetails(waitStatsData);
+            } else {
+                console.error('Failed to load query store wait stats:', data ? data.error : 'Unknown error');
+                updateQueryStoreWaitStatsChart([]);
+                updateQueryStoreWaitDetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading query store wait stats:', error);
+            updateQueryStoreWaitStatsChart([]);
+            updateQueryStoreWaitDetails([]);
+        });
+}
+
+function refreshWaitStatsWithCategory() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/wait-stats-with-category/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const waitStatsData = data.wait_stats_data || [];
+                const queryDetails = data.query_details || [];
+                const chartData = data.chart_data || {categories: [], total_waits: [], query_counts: []};
+                updateWaitStatsWithCategoryChart(chartData);
+                updateWaitStatsWithCategoryDetails(waitStatsData, queryDetails);
+            } else {
+                console.error('Failed to load wait stats with category:', data ? data.error : 'Unknown error');
+                updateWaitStatsWithCategoryChart({categories: [], total_waits: [], query_counts: []});
+                updateWaitStatsWithCategoryDetails([], []);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading wait stats with category:', error);
+            updateWaitStatsWithCategoryChart({categories: [], total_waits: [], query_counts: []});
+            updateWaitStatsWithCategoryDetails([], []);
+        });
+}
+
+function refreshIndexFragmentation() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/index-fragmentation/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const fragmentationData = Array.isArray(data.fragmentation_data) ? data.fragmentation_data : [];
+                updateIndexFragmentationChart(fragmentationData);
+                updateIndexFragmentationDetails(fragmentationData);
+            } else {
+                console.error('Failed to load index fragmentation data:', data ? data.error : 'Unknown error');
+                updateIndexFragmentationChart([]);
+                updateIndexFragmentationDetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading index fragmentation data:', error);
+            updateIndexFragmentationChart([]);
+            updateIndexFragmentationDetails([]);
+        });
+}
+
+function refreshStaleStats() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/stale-stats/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const chartData = Array.isArray(data.chart_data) ? data.chart_data : [];
+                const staleStatsData = Array.isArray(data.stale_stats_data) ? data.stale_stats_data : [];
+                const summary = data.summary || {};
+                updateStaleStatsChart(chartData, summary);
+                updateStaleStatsDetails(staleStatsData, summary);
+            } else {
+                console.error('Failed to load stale stats data:', data ? data.error : 'Unknown error');
+                updateStaleStatsChart([], {});
+                updateStaleStatsDetails([], {});
+            }
+        })
+        .catch(error => {
+            console.error('Error loading stale stats data:', error);
+            updateStaleStatsChart([], {});
+            updateStaleStatsDetails([], {});
+        });
+}
+
+function refreshExecutionTrend() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/execution-trend/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const executionTrendData = Array.isArray(data.execution_trend_data) ? data.execution_trend_data : [];
+                updateExecutionTrendChart(executionTrendData);
+                updateExecutionTrendDetails(executionTrendData);
+            } else {
+                console.error('Failed to load execution trend data:', data ? data.error : 'Unknown error');
+                updateExecutionTrendChart([]);
+                updateExecutionTrendDetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading execution trend data:', error);
+            updateExecutionTrendChart([]);
+            updateExecutionTrendDetails([]);
+        });
+}
+
+function refreshParameterSniffing() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/parameter-sniffing/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const parameterSniffingData = Array.isArray(data.parameter_sniffing_data) ? data.parameter_sniffing_data : [];
+                updateParameterSniffingChart(parameterSniffingData);
+                updateParameterSniffingDetails(parameterSniffingData);
+            } else {
+                console.error('Failed to load parameter sniffing data:', data ? data.error : 'Unknown error');
+                updateParameterSniffingChart([]);
+                updateParameterSniffingDetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading parameter sniffing data:', error);
+            updateParameterSniffingChart([]);
+            updateParameterSniffingDetails([]);
+        });
+}
+
+function refreshPlanChange() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/plan-change/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const planChangeData = Array.isArray(data.plan_change_data) ? data.plan_change_data : [];
+                updatePlanChangeChart(planChangeData);
+                updatePlanChangeDetails(planChangeData);
+            } else {
+                console.error('Failed to load plan change data:', data ? data.error : 'Unknown error');
+                updatePlanChangeChart([]);
+                updatePlanChangeDetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading plan change data:', error);
+            updatePlanChangeChart([]);
+            updatePlanChangeDetails([]);
+        });
+}
+
+function refreshTrivialPlan() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/trivial-plan/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const trivialPlanData = Array.isArray(data.trivial_plan_data) ? data.trivial_plan_data : [];
+                updateTrivialPlanChart(trivialPlanData);
+                updateTrivialPlanDetails(trivialPlanData);
+            } else {
+                console.error('Failed to load trivial plan data:', data ? data.error : 'Unknown error');
+                updateTrivialPlanChart([]);
+                updateTrivialPlanDetails([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading trivial plan data:', error);
+            updateTrivialPlanChart([]);
+            updateTrivialPlanDetails([]);
+        });
+}
+
+function updateDiskIOChart(data) {
+    if (window.diskIOChart && typeof window.diskIOChart.destroy === 'function') {
+        window.diskIOChart.destroy();
+    }
+    
+    const ctx = document.getElementById('diskIOUsageChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Disk I/O chart');
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    const databases = data.map(item => item.DatabaseName || 'Unknown');
+    const readData = data.map(item => safeNumber(item.MB_Read));
+    const writeData = data.map(item => safeNumber(item.MB_Written));
+    const readLatency = data.map(item => safeNumber(item.Avg_Read_Latency_ms));
+    const writeLatency = data.map(item => safeNumber(item.Avg_Write_Latency_ms));
+    
+    window.diskIOChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: databases,
+            datasets: [
+                {
+                    label: 'MB Read',
+                    data: readData,
+                    backgroundColor: 'rgba(52, 152, 219, 0.7)',
+                    borderColor: '#3498db',
+                    borderWidth: 1,
+                    yAxisID: 'y'
+                },
+                {
+                    label: 'MB Written',
+                    data: writeData,
+                    backgroundColor: 'rgba(231, 76, 60, 0.7)',
+                    borderColor: '#e74c3c',
+                    borderWidth: 1,
+                    yAxisID: 'y'
+                },
+                {
+                    label: 'Avg Read Latency (ms)',
+                    data: readLatency,
+                    type: 'line',
+                    borderColor: '#2ecc71',
+                    backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                    yAxisID: 'y1',
+                    tension: 0.4
+                },
+                {
+                    label: 'Avg Write Latency (ms)',
+                    data: writeLatency,
+                    type: 'line',
+                    borderColor: '#f39c12',
+                    backgroundColor: 'rgba(243, 156, 18, 0.1)',
+                    yAxisID: 'y1',
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: {
+                        display: true,
+                        text: 'Data Volume (MB)'
+                    }
+                },
+                y1: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    title: {
+                        display: true,
+                        text: 'Latency (ms)'
+                    },
+                    grid: {
+                        drawOnChartArea: false,
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    mode: 'index',
+                    intersect: false
+                }
+            }
+        }
+    });
+}
+
+function updateQueryStoreWaitStatsChart(data) {
+    if (window.queryStoreWaitStatsChart && typeof window.queryStoreWaitStatsChart.destroy === 'function') {
+        window.queryStoreWaitStatsChart.destroy();
+    }
+    
+    const ctx = document.getElementById('queryStoreWaitStatsChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Query Store Wait Stats chart');
+        return;
+    }
+    
+    // Group data by wait category and sum wait times
+    const waitCategories = {};
+    if (Array.isArray(data)) {
+        data.forEach(item => {
+        if (!waitCategories[item.wait_category_desc]) {
+            waitCategories[item.wait_category_desc] = 0;
+        }
+        waitCategories[item.wait_category_desc] += item.total_wait_ms;
+    });
+    }
+    
+    const categories = Object.keys(waitCategories);
+    const waitTimes = Object.values(waitCategories);
+    
+    window.queryStoreWaitStatsChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: categories,
+            datasets: [{
+                data: waitTimes,
+                backgroundColor: [
+                    '#3498db', '#e74c3c', '#2ecc71', '#f39c12', 
+                    '#9b59b6', '#1abc9c', '#34495e', '#e67e22'
+                ],
+                hoverBackgroundColor: [
+                    '#2980b9', '#c0392b', '#27ae60', '#e67e22',
+                    '#8e44ad', '#16a085', '#2c3e50', '#d35400'
+                ]
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'bottom'
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const label = context.label || '';
+                            const value = context.parsed;
+                            const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                            const percentage = ((value / total) * 100).toFixed(1);
+                            return `${label}: ${value.toLocaleString()} ms (${percentage}%)`;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateIndexFragmentationChart(data) {
+    if (window.indexFragmentationChart && typeof window.indexFragmentationChart.destroy === 'function') {
+        window.indexFragmentationChart.destroy();
+    }
+    
+    const ctx = document.getElementById('indexFragmentationChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Index Fragmentation chart');
+        return;
+    }
+    
+    // Sort by fragmentation percentage and take top 10
+    const sortedData = data.sort((a, b) => b.avg_fragmentation_in_percent - a.avg_fragmentation_in_percent).slice(0, 10);
+    
+    const labels = sortedData.map(item => `${item.TableName}.${item.IndexName}`);
+    const fragmentation = sortedData.map(item => item.avg_fragmentation_in_percent);
+    const pageCount = sortedData.map(item => item.page_count);
+    
+    window.indexFragmentationChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Fragmentation %',
+                    data: fragmentation,
+                    backgroundColor: fragmentation.map(f => 
+                        f > 30 ? 'rgba(231, 76, 60, 0.7)' :  // Red for >30%
+                        f > 10 ? 'rgba(243, 156, 18, 0.7)' : // Orange for >10%
+                        'rgba(46, 204, 113, 0.7)'            // Green for <=10%
+                    ),
+                    borderColor: fragmentation.map(f => 
+                        f > 30 ? '#e74c3c' :
+                        f > 10 ? '#f39c12' :
+                        '#2ecc71'
+                    ),
+                    borderWidth: 1,
+                    yAxisID: 'y'
+                },
+                {
+                    label: 'Page Count',
+                    data: pageCount,
+                    type: 'line',
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    yAxisID: 'y1',
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 45
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: {
+                        display: true,
+                        text: 'Fragmentation %'
+                    },
+                    max: 100
+                },
+                y1: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    title: {
+                        display: true,
+                        text: 'Page Count'
+                    },
+                    grid: {
+                        drawOnChartArea: false,
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    mode: 'index',
+                    intersect: false,
+                    callbacks: {
+                        afterBody: function(tooltipItems) {
+                            const index = tooltipItems[0].dataIndex;
+                            const item = sortedData[index];
+                            return [
+                                `Database: ${item.DatabaseName}`,
+                                `Index Type: ${item.index_type_desc}`,
+                                `Index ID: ${item.index_id}`
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateDiskIODetails(data) {
+    const container = document.getElementById('diskIODetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No disk I/O data available</div>';
+        }
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    // Safe sort with null checks
+    const sortedData = data.sort((a, b) => {
+        const aTotal = safeNumber(a.MB_Read) + safeNumber(a.MB_Written);
+        const bTotal = safeNumber(b.MB_Read) + safeNumber(b.MB_Written);
+        return bTotal - aTotal;
+    });
+    
+    let html = '<h6 class="mt-3 mb-2">Top Databases by I/O Volume</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+    html += '<thead><tr><th>Database</th><th>Total Reads</th><th>Total Writes</th><th>MB Read</th><th>MB Written</th><th>Avg Read Latency</th><th>Avg Write Latency</th></tr></thead><tbody>';
+    
+    sortedData.slice(0, 5).forEach(item => {
+        // Safe conversion with null checks
+        const mbRead = safeNumber(item.MB_Read);
+        const mbWritten = safeNumber(item.MB_Written);
+        const totalReads = safeNumber(item.TotalReads);
+        const totalWrites = safeNumber(item.TotalWrites);
+        const avgReadLatency = item.Avg_Read_Latency_ms != null ? safeNumber(item.Avg_Read_Latency_ms) : null;
+        const avgWriteLatency = item.Avg_Write_Latency_ms != null ? safeNumber(item.Avg_Write_Latency_ms) : null;
+        
+        html += '<tr>' +
+            '<td><strong>' + (item.DatabaseName || 'Unknown') + '</strong></td>' +
+            '<td>' + totalReads.toLocaleString() + '</td>' +
+            '<td>' + totalWrites.toLocaleString() + '</td>' +
+            '<td>' + mbRead.toFixed(1) + ' MB</td>' +
+            '<td>' + mbWritten.toFixed(1) + ' MB</td>' +
+            '<td>' + (avgReadLatency !== null ? avgReadLatency.toFixed(2) + ' ms' : 'N/A') + '</td>' +
+            '<td>' + (avgWriteLatency !== null ? avgWriteLatency.toFixed(2) + ' ms' : 'N/A') + '</td>' +
+        '</tr>';
+    });
+    
+    html += '</tbody></table></div>';
+    container.innerHTML = html;
+}
+
+function updateQueryStoreWaitDetails(data) {
+    const container = document.getElementById('queryStoreWaitDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No query store wait statistics available</div>';
+        }
+        return;
+    }
+    
+    const sortedData = data.sort((a, b) => b.total_wait_ms - a.total_wait_ms);
+    
+    let html = '<h6 class="mt-3 mb-2">Top Queries by Wait Time</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+    html += '<thead><tr><th>Query ID</th><th>Wait Category</th><th>Total Wait Time</th><th>SQL Text Preview</th></tr></thead><tbody>';
+    
+    sortedData.slice(0, 10).forEach(item => {
+        const sqlPreview = item.query_sql_text.length > 100 ? 
+            item.query_sql_text.substring(0, 100) + '...' : 
+            item.query_sql_text;
+        
+        html += '<tr>' +
+            '<td><code>' + item.query_id + '</code></td>' +
+            '<td><span class="badge bg-info">' + item.wait_category_desc + '</span></td>' +
+            '<td><strong>' + item.total_wait_ms.toLocaleString() + ' ms</strong></td>' +
+            '<td><small><code>' + sqlPreview + '</code></small></td>' +
+        '</tr>';
+    });
+    
+    html += '</tbody></table></div>';
+    container.innerHTML = html;
+}
+
+function updateWaitStatsWithCategoryChart(chartData) {
+    if (window.waitStatsWithCategoryChart && typeof window.waitStatsWithCategoryChart.destroy === 'function') {
+        window.waitStatsWithCategoryChart.destroy();
+    }
+    
+    const ctx = document.getElementById('waitStatsWithCategoryChart');
+    if (!ctx || !chartData || !chartData.categories || chartData.categories.length === 0) {
+        console.warn('No data available for Wait Statistics with Category chart');
+        const container = ctx ? ctx.closest('.card-body') : null;
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-chart-pie fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Wait Statistics Data</h6>
+                    <p class="text-muted">No wait statistics with category data available or Query Store may not be enabled.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Generate colors for different categories
+    const colors = [
+        '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
+        '#e67e22', '#1abc9c', '#34495e', '#f1c40f', '#95a5a6'
+    ];
+    
+    const backgroundColors = chartData.categories.map((_, index) => colors[index % colors.length]);
+    
+    window.waitStatsWithCategoryChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: chartData.categories,
+            datasets: [
+                {
+                    label: 'Total Wait Time (ms)',
+                    data: chartData.total_waits,
+                    backgroundColor: backgroundColors,
+                    borderColor: backgroundColors.map(color => color.replace('0.7', '1')),
+                    borderWidth: 2
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: {
+                        boxWidth: 12,
+                        padding: 10,
+                        font: {
+                            size: 10
+                        }
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const label = context.label || '';
+                            const value = context.parsed || 0;
+                            const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                            const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                            const categoryIndex = context.dataIndex;
+                            const queryCount = chartData.query_counts[categoryIndex] || 0;
+                            
+                            return [
+                                `${label}: ${value.toLocaleString()} ms`,
+                                `${percentage}% of total wait time`,
+                                `${queryCount} queries affected`
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateWaitStatsWithCategoryDetails(waitStatsData, queryDetails) {
+    const container = document.getElementById('waitStatsWithCategoryDetails');
+    if (!container) return;
+    
+    if (!waitStatsData || waitStatsData.length === 0) {
+        container.innerHTML = '<div class="alert alert-info">No wait statistics with category data available</div>';
+        return;
+    }
+    
+    // Sort categories by total wait time
+    const sortedCategories = waitStatsData.sort((a, b) => b.total_wait_ms - a.total_wait_ms);
+    
+    let html = '<h6 class="mt-2 mb-2">Wait Category Summary</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+    html += '<thead><tr><th>Wait Category</th><th>Total Wait (ms)</th><th>Query Count</th><th>Max Wait (ms)</th></tr></thead><tbody>';
+    
+    sortedCategories.slice(0, 8).forEach(item => {
+        html += '<tr>' +
+            '<td><span class="badge bg-primary">' + item.category + '</span></td>' +
+            '<td><strong>' + item.total_wait_ms.toLocaleString() + '</strong></td>' +
+            '<td>' + item.query_count + '</td>' +
+            '<td><strong>' + item.max_wait_ms.toLocaleString() + '</strong></td>' +
+        '</tr>';
+    });
+    
+    html += '</tbody></table></div>';
+    
+    if (queryDetails && queryDetails.length > 0) {
+        const sortedQueries = queryDetails.sort((a, b) => b.max_total_wait_ms - a.max_total_wait_ms);
+        
+        html += '<h6 class="mt-3 mb-2">Top Queries by Category</h6>';
+        html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+        html += '<thead><tr><th>Query ID</th><th>Wait Category</th><th>Max Wait Time (ms)</th></tr></thead><tbody>';
+        
+        sortedQueries.slice(0, 10).forEach(item => {
+            html += '<tr>' +
+                '<td><code>' + item.query_id + '</code></td>' +
+                '<td><span class="badge bg-info">' + item.wait_category_desc + '</span></td>' +
+                '<td><strong>' + item.max_total_wait_ms.toLocaleString() + '</strong></td>' +
+            '</tr>';
+        });
+        
+        html += '</tbody></table></div>';
+    }
+    
+    container.innerHTML = html;
+}
+
+function updateIndexFragmentationDetails(data) {
+    const container = document.getElementById('indexFragmentationDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No index fragmentation data available</div>';
+        }
+        return;
+    }
+    
+    const highlyFragmented = data.filter(item => item.avg_fragmentation_in_percent > 30);
+    const moderatelyFragmented = data.filter(item => item.avg_fragmentation_in_percent > 10 && item.avg_fragmentation_in_percent <= 30);
+    
+    let html = '<div class="row mt-3">';
+    
+    // Summary cards
+    html += '<div class="col-md-4"><div class="alert alert-danger"><h6>Highly Fragmented (>30%)</h6>';
+    html += `<strong>${highlyFragmented.length}</strong> indexes need immediate attention</div></div>`;
+    
+    html += '<div class="col-md-4"><div class="alert alert-warning"><h6>Moderately Fragmented (10-30%)</h6>';
+    html += `<strong>${moderatelyFragmented.length}</strong> indexes should be monitored</div></div>`;
+    
+    html += '<div class="col-md-4"><div class="alert alert-success"><h6>Well Maintained (<10%)</h6>';
+    html += '<strong>' + (data.length - highlyFragmented.length - moderatelyFragmented.length) + '</strong> indexes in good condition</div></div>';
+    
+    html += '</div>';
+    
+    if (highlyFragmented.length > 0) {
+        html += '<h6 class="mt-3 mb-2">Indexes Requiring Immediate Attention</h6>';
+        html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+        html += '<thead><tr><th>Table</th><th>Index</th><th>Type</th><th>Fragmentation %</th><th>Pages</th><th>Recommended Action</th></tr></thead><tbody>';
+        
+        highlyFragmented.slice(0, 10).forEach(item => {
+            const action = item.avg_fragmentation_in_percent > 70 ? 
+                '<span class="badge bg-danger">REBUILD</span>' : 
+                '<span class="badge bg-warning">REORGANIZE</span>';
+                
+            html += '<tr>' +
+                '<td><strong>' + item.TableName + '</strong></td>' +
+                '<td>' + item.IndexName + '</td>' +
+                '<td><span class="badge bg-secondary">' + item.index_type_desc + '</span></td>' +
+                '<td><strong>' + item.avg_fragmentation_in_percent.toFixed(1) + '%</strong></td>' +
+                '<td>' + item.page_count.toLocaleString() + '</td>' +
+                '<td>' + action + '</td>' +
+            '</tr>';
+        });
+        
+        html += '</tbody></table></div>';
+    }
+    
+    container.innerHTML = html;
+}
+
+function updateStaleStatsChart(data, summary = {}) {
+    if (window.staleStatsChart && typeof window.staleStatsChart.destroy === 'function') {
+        window.staleStatsChart.destroy();
+    }
+    
+    const ctx = document.getElementById('staleStatsChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Stale Stats chart');
+        const container = ctx ? ctx.closest('.card-body') : null;
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-chart-bar fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Stale Statistics Data</h6>
+                    <p class="text-muted">No tables with stale statistics were found or no data is available.</p>
+                    <small class="text-muted">Tables with >20% modification and >2000 rows are considered stale.</small>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    const tableNames = data.map(item => item.table_name || 'Unknown');
+    const modificationPercents = data.map(item => safeNumber(item.modification_percent));
+    
+    // Color-code bars based on modification percentage
+    const backgroundColors = modificationPercents.map(percent => {
+        if (percent > 70) return 'rgba(231, 76, 60, 0.7)'; // Red for very stale
+        if (percent > 50) return 'rgba(243, 156, 18, 0.7)'; // Orange for moderately stale
+        if (percent > 30) return 'rgba(255, 193, 7, 0.7)'; // Yellow for slightly stale
+        return 'rgba(40, 167, 69, 0.7)'; // Green for fresh
+    });
+    
+    const borderColors = modificationPercents.map(percent => {
+        if (percent > 70) return '#e74c3c';
+        if (percent > 50) return '#f39c12';
+        if (percent > 30) return '#ffc107';
+        return '#28a745';
+    });
+    
+    window.staleStatsChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: tableNames,
+            datasets: [
+                {
+                    label: 'Modification Percentage (%)',
+                    data: modificationPercents,
+                    backgroundColor: backgroundColors,
+                    borderColor: borderColors,
+                    borderWidth: 1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Tables'
+                    },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    title: {
+                        display: true,
+                        text: 'Modification Percentage (%)'
+                    },
+                    beginAtZero: true,
+                    max: 100
+                }
+            },
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const dataIndex = context.dataIndex;
+                            const item = data[dataIndex];
+                            const percent = context.parsed.y;
+                            let status = '';
+                            if (percent > 70) status = ' (Very Stale - Needs Immediate Update)';
+                            else if (percent > 50) status = ' (Moderately Stale - Should Update)';
+                            else if (percent > 30) status = ' (Slightly Stale - Monitor)';
+                            else status = ' (Fresh Statistics)';
+                            
+                            return [
+                                `Table: ${item.table_name}`,
+                                `Modification: ${percent.toFixed(1)}%${status}`,
+                                `Total Rows: ${item.total_rows?.toLocaleString() || 'N/A'}`,
+                                `Rows Modified: ${item.rows_modified?.toLocaleString() || 'N/A'}`,
+                                `Last Updated: ${item.last_updated ? new Date(item.last_updated).toLocaleDateString() : 'N/A'}`
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateStaleStatsDetails(data, summary = {}) {
+    const container = document.getElementById('staleStatsDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No stale statistics data available.<br><small>Tables with >20% modification and >2000 rows are considered stale.</small></div>';
+        }
+        return;
+    }
+    
+    const veryStale = data.filter(item => item.ModificationPercent > 70);
+    const moderatelyStale = data.filter(item => item.ModificationPercent > 50 && item.ModificationPercent <= 70);
+    const slightlyStale = data.filter(item => item.ModificationPercent > 30 && item.ModificationPercent <= 50);
+    const fresh = data.filter(item => item.ModificationPercent <= 30);
+    
+    let html = '<div class="row mt-3">';
+    
+    // Summary cards with totals from API
+    html += '<div class="col-md-3"><div class="alert alert-danger"><h6>Very Stale (>70%)</h6>';
+    html += `<strong>${veryStale.length}</strong> tables need immediate update<br>`;
+    html += `<small>Max: ${summary.max_modification_percent || 0}%</small></div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-warning"><h6>Moderately Stale (50-70%)</h6>';
+    html += `<strong>${moderatelyStale.length}</strong> tables should be updated<br>`;
+    html += `<small>Avg: ${summary.avg_modification_percent || 0}%</small></div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-info"><h6>Slightly Stale (30-50%)</h6>';
+    html += `<strong>${slightlyStale.length}</strong> tables to monitor<br>`;
+    html += `<small>Total Tables: ${summary.total_tables || 0}</small></div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-success"><h6>Fresh (<30%)</h6>';
+    html += `<strong>${fresh.length}</strong> tables have fresh stats<br>`;
+    html += `<small>Rows Affected: ${(summary.total_rows_affected || 0).toLocaleString()}</small></div></div>`;
+    
+    html += '</div>';
+    
+    if (veryStale.length > 0) {
+        html += '<h6 class="mt-3 mb-2">Tables Requiring Immediate Statistics Update</h6>';
+        html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+        html += '<thead><tr><th>Schema.Table</th><th>Statistics</th><th>Modification %</th><th>Total Rows</th><th>Modified Rows</th><th>Last Updated</th><th>Action</th></tr></thead><tbody>';
+        
+        veryStale.slice(0, 15).forEach(item => {
+            const percent = item.ModificationPercent;
+            const action = percent > 80 ? 
+                '<span class="badge bg-danger">URGENT</span>' : 
+                '<span class="badge bg-warning">SOON</span>';
+            
+            const lastUpdated = item.LastUpdated ? 
+                new Date(item.LastUpdated).toLocaleDateString() : 
+                '<span class="text-muted">Never</span>';
+                
+            html += '<tr>' +
+                '<td><strong>' + item.SchemaName + '.' + item.TableName + '</strong></td>' +
+                '<td><code>' + (item.StatisticsName || 'N/A') + '</code></td>' +
+                '<td><strong class="text-danger">' + percent.toFixed(1) + '%</strong></td>' +
+                '<td>' + (item.TotalRows || 0).toLocaleString() + '</td>' +
+                '<td>' + (item.RowsModifiedSinceUpdate || 0).toLocaleString() + '</td>' +
+                '<td>' + lastUpdated + '</td>' +
+                '<td>' + action + '</td>' +
+            '</tr>';
+        });
+        
+        html += '</tbody></table></div>';
+        
+        // Add SQL commands section
+        html += '<div class="mt-3 p-3 bg-light rounded">';
+        html += '<h6><i class="fas fa-code me-2"></i>Recommended SQL Commands</h6>';
+        html += '<div class="row">';
+        html += '<div class="col-md-6">';
+        html += '<strong>Update all statistics for database:</strong><br>';
+        html += '<code class="text-primary">EXEC sp_updatestats;</code><br><br>';
+        html += '<strong>Update with full scan (more accurate):</strong><br>';
+        html += '<code class="text-primary">UPDATE STATISTICS [schema].[table] WITH FULLSCAN;</code>';
+        html += '</div>';
+        html += '<div class="col-md-6">';
+        html += '<strong>Check statistics info:</strong><br>';
+        html += '<code class="text-primary">SELECT * FROM sys.dm_db_stats_properties(OBJECT_ID(\'[schema].[table]\'), [stat_id]);</code><br><br>';
+        html += '<strong>Auto-update statistics:</strong><br>';
+        html += '<code class="text-primary">ALTER DATABASE [' + (data[0]?.DatabaseName || 'current') + '] SET AUTO_UPDATE_STATISTICS ON;</code>';
+        html += '</div>';
+        html += '</div>';
+        html += '</div>';
+    } else if (data.length > 0) {
+        html += '<div class="alert alert-success mt-3">';
+        html += '<h6><i class="fas fa-check-circle me-2"></i>Great News!</h6>';
+        html += 'No tables require immediate statistics updates. All statistics are reasonably fresh.';
+        html += '</div>';
+    }
+    
+    // Show all tables summary if there are tables to show
+    if (data.length > 0) {
+        html += '<h6 class="mt-4 mb-2">All Stale Statistics (Top 20)</h6>';
+        html += '<div class="table-responsive"><table class="table table-sm table-hover">';
+        html += '<thead><tr><th>Schema.Table</th><th>Statistics</th><th>Modification %</th><th>Total Rows</th><th>Modified Rows</th><th>Last Updated</th><th>Status</th></tr></thead><tbody>';
+        
+        data.slice(0, 20).forEach(item => {
+            const percent = item.ModificationPercent;
+            let statusClass = 'success';
+            let statusText = 'Fresh';
+            
+            if (percent > 70) {
+                statusClass = 'danger';
+                statusText = 'Very Stale';
+            } else if (percent > 50) {
+                statusClass = 'warning';
+                statusText = 'Moderately Stale';
+            } else if (percent > 30) {
+                statusClass = 'info';
+                statusText = 'Slightly Stale';
+            }
+            
+            const lastUpdated = item.LastUpdated ? 
+                new Date(item.LastUpdated).toLocaleDateString() : 
+                '<span class="text-muted">Never</span>';
+                
+            html += '<tr>' +
+                '<td>' + item.SchemaName + '.' + item.TableName + '</td>' +
+                '<td><code>' + (item.StatisticsName || 'N/A') + '</code></td>' +
+                '<td><strong>' + percent.toFixed(1) + '%</strong></td>' +
+                '<td>' + (item.TotalRows || 0).toLocaleString() + '</td>' +
+                '<td>' + (item.RowsModifiedSinceUpdate || 0).toLocaleString() + '</td>' +
+                '<td>' + lastUpdated + '</td>' +
+                '<td><span class="badge bg-' + statusClass + '">' + statusText + '</span></td>' +
+            '</tr>';
+        });
+        
+        html += '</tbody></table></div>';
+    }
+    
+    container.innerHTML = html;
+}
+
+function updateExecutionTrendChart(data) {
+    if (window.executionTrendChart && typeof window.executionTrendChart.destroy === 'function') {
+        window.executionTrendChart.destroy();
+    }
+    
+    const ctx = document.getElementById('executionTrendChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Execution Trend chart');
+        const container = ctx ? ctx.closest('.card-body') : null;
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-chart-line fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Execution Trend Data</h6>
+                    <p class="text-muted">No query execution trends found or Query Store is not enabled.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    // Sort data by exec_date for proper trend visualization
+    const sortedData = data.sort((a, b) => new Date(a.exec_date) - new Date(b.exec_date));
+    
+    const execDates = sortedData.map(item => {
+        const date = new Date(item.exec_date);
+        return date.toLocaleDateString(); // Format as readable date
+    });
+    const totalDurations = sortedData.map(item => safeNumber(item.total_duration_sec));
+    const maxExecutions = sortedData.map(item => safeNumber(item['MAX(total_executions)']));
+    
+    window.executionTrendChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: execDates,
+            datasets: [
+                {
+                    label: 'Total Duration (seconds)',
+                    data: totalDurations,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    fill: false,
+                    yAxisID: 'y',
+                    tension: 0.4
+                },
+                {
+                    label: 'Max Executions',
+                    data: maxExecutions,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    fill: false,
+                    yAxisID: 'y1',
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Execution Date'
+                    },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: {
+                        display: true,
+                        text: 'Total Duration (seconds)'
+                    },
+                    beginAtZero: true
+                },
+                y1: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    title: {
+                        display: true,
+                        text: 'Max Executions'
+                    },
+                    beginAtZero: true,
+                    grid: {
+                        drawOnChartArea: false
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(tooltipItems) {
+                            return `Date: ${tooltipItems[0].label}`;
+                        },
+                        label: function(context) {
+                            if (context.datasetIndex === 0) {
+                                return `Total Duration: ${context.parsed.y.toFixed(2)} seconds`;
+                            } else {
+                                return `Max Executions: ${context.parsed.y.toLocaleString()}`;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateExecutionTrendDetails(data) {
+    const container = document.getElementById('executionTrendDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No execution trend data available</div>';
+        }
+        return;
+    }
+    
+    // Calculate summary statistics
+    const totalDurations = data.map(item => Number(item.total_duration_sec) || 0);
+    const totalExecutions = data.map(item => Number(item['MAX(total_executions)']) || 0);
+    
+    const avgDuration = totalDurations.reduce((sum, val) => sum + val, 0) / totalDurations.length;
+    const maxDuration = Math.max(...totalDurations);
+    const avgExecutions = totalExecutions.reduce((sum, val) => sum + val, 0) / totalExecutions.length;
+    const maxExecutions = Math.max(...totalExecutions);
+    
+    // Sort by date for trend display
+    const sortedData = data.sort((a, b) => new Date(b.exec_date) - new Date(a.exec_date));
+    
+    let html = '<div class="row mt-3">';
+    
+    // Summary cards
+    html += '<div class="col-md-3"><div class="alert alert-primary"><h6>Average Duration</h6>';
+    html += `<strong>${avgDuration.toFixed(2)}</strong> seconds per day</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-success"><h6>Peak Duration</h6>';
+    html += `<strong>${maxDuration.toFixed(2)}</strong> seconds in a day</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-info"><h6>Average Executions</h6>';
+    html += `<strong>${avgExecutions.toLocaleString()}</strong> per day</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-warning"><h6>Peak Executions</h6>';
+    html += `<strong>${maxExecutions.toLocaleString()}</strong> in a day</div></div>`;
+    
+    html += '</div>';
+    
+    // Recent execution trend table
+    html += '<h6 class="mt-3 mb-2">Recent Execution Trends (Last 10 Days)</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+    html += '<thead><tr><th>Date</th><th>Total Duration (sec)</th><th>Max Executions</th><th>Trend</th></tr></thead><tbody>';
+    
+    sortedData.slice(0, 10).forEach((item, index) => {
+        const date = new Date(item.exec_date).toLocaleDateString();
+        const duration = Number(item.total_duration_sec) || 0;
+        const executions = Number(item['MAX(total_executions)']) || 0;
+        
+        // Simple trend indicator
+        let trend = '<span class="badge bg-secondary">-</span>';
+        if (index < sortedData.length - 1) {
+            const prevDuration = Number(sortedData[index + 1].total_duration_sec) || 0;
+            if (duration > prevDuration * 1.1) {
+                trend = '<span class="badge bg-danger">↑ Higher</span>';
+            } else if (duration < prevDuration * 0.9) {
+                trend = '<span class="badge bg-success">↓ Lower</span>';
+            } else {
+                trend = '<span class="badge bg-info">→ Stable</span>';
+            }
+        }
+        
+        html += '<tr>' +
+            '<td><strong>' + date + '</strong></td>' +
+            '<td>' + duration.toFixed(2) + '</td>' +
+            '<td>' + executions.toLocaleString() + '</td>' +
+            '<td>' + trend + '</td>' +
+        '</tr>';
+    });
+    
+    html += '</tbody></table></div>';
+    
+    container.innerHTML = html;
+}
+
+function updateParameterSniffingChart(data) {
+    if (window.parameterSniffingChart && typeof window.parameterSniffingChart.destroy === 'function') {
+        window.parameterSniffingChart.destroy();
+    }
+    
+    const ctx = document.getElementById('parameterSniffingChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Parameter Sniffing chart');
+        const container = ctx ? ctx.closest('.card-body') : null;
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-search fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Parameter Sniffing Data</h6>
+                    <p class="text-muted">No queries with parameter sniffing issues found or Query Store is not enabled.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    // Group data by hour for better visualization
+    const groupedData = {};
+    data.forEach(item => {
+        const hour = item.last_execution_time;
+        if (!groupedData[hour]) {
+            groupedData[hour] = {
+                hour: hour,
+                queries: [],
+                totalAvgDuration: 0,
+                queryCount: 0
+            };
+        }
+        groupedData[hour].queries.push({
+            query_id: item.query_id,
+            avg_duration: safeNumber(item['AVG(avg_duration)'])
+        });
+        groupedData[hour].totalAvgDuration += safeNumber(item['AVG(avg_duration)']);
+        groupedData[hour].queryCount++;
+    });
+    
+    // Convert to array and sort by time
+    const sortedData = Object.values(groupedData).sort((a, b) => new Date(a.hour) - new Date(b.hour));
+    
+    const hours = sortedData.map(item => {
+        const date = new Date(item.hour);
+        return date.toLocaleString(); // Format as readable date and time
+    });
+    const avgDurations = sortedData.map(item => item.totalAvgDuration / item.queryCount);
+    const queryCounts = sortedData.map(item => item.queryCount);
+    
+    window.parameterSniffingChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: hours,
+            datasets: [
+                {
+                    label: 'Average Duration (μs)',
+                    data: avgDurations,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    fill: false,
+                    yAxisID: 'y',
+                    tension: 0.4
+                },
+                {
+                    label: 'Query Count',
+                    data: queryCounts,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    fill: false,
+                    yAxisID: 'y1',
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Execution Time'
+                    },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: {
+                        display: true,
+                        text: 'Average Duration (μs)'
+                    },
+                    beginAtZero: true
+                },
+                y1: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    title: {
+                        display: true,
+                        text: 'Query Count'
+                    },
+                    beginAtZero: true,
+                    grid: {
+                        drawOnChartArea: false
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(tooltipItems) {
+                            return `Time: ${tooltipItems[0].label}`;
+                        },
+                        label: function(context) {
+                            if (context.datasetIndex === 0) {
+                                return `Avg Duration: ${context.parsed.y.toFixed(2)} μs`;
+                            } else {
+                                return `Query Count: ${context.parsed.y}`;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateParameterSniffingDetails(data) {
+    const container = document.getElementById('parameterSniffingDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No parameter sniffing data available</div>';
+        }
+        return;
+    }
+    
+    // Calculate summary statistics
+    const avgDurations = data.map(item => Number(item['AVG(avg_duration)']) || 0);
+    const uniqueQueries = [...new Set(data.map(item => item.query_id))];
+    
+    const totalQueries = uniqueQueries.length;
+    const avgDuration = avgDurations.reduce((sum, val) => sum + val, 0) / avgDurations.length;
+    const maxDuration = Math.max(...avgDurations);
+    const problemQueries = avgDurations.filter(duration => duration > avgDuration * 2).length;
+    
+    // Group by query ID to find worst performing queries
+    const queryGroups = {};
+    data.forEach(item => {
+        const queryId = item.query_id;
+        if (!queryGroups[queryId]) {
+            queryGroups[queryId] = {
+                query_id: queryId,
+                executions: [],
+                avgDuration: 0,
+                maxDuration: 0,
+                executionCount: 0
+            };
+        }
+        const duration = Number(item['AVG(avg_duration)']) || 0;
+        queryGroups[queryId].executions.push({
+            time: item.last_execution_time,
+            duration: duration
+        });
+        queryGroups[queryId].avgDuration += duration;
+        queryGroups[queryId].maxDuration = Math.max(queryGroups[queryId].maxDuration, duration);
+        queryGroups[queryId].executionCount++;
+    });
+    
+    // Calculate averages and sort by worst performance
+    const worstQueries = Object.values(queryGroups)
+        .map(query => ({
+            ...query,
+            avgDuration: query.avgDuration / query.executionCount,
+            varianceScore: query.maxDuration / (query.avgDuration / query.executionCount) // Higher variance indicates parameter sniffing
+        }))
+        .sort((a, b) => b.varianceScore - a.varianceScore)
+        .slice(0, 10);
+    
+    let html = '<div class="row mt-3">';
+    
+    // Summary cards
+    html += '<div class="col-md-3"><div class="alert alert-primary"><h6>Total Affected Queries</h6>';
+    html += `<strong>${totalQueries}</strong> queries with multiple plans</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-warning"><h6>Problem Queries</h6>';
+    html += `<strong>${problemQueries}</strong> queries with high variance</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-info"><h6>Average Duration</h6>';
+    html += `<strong>${avgDuration.toFixed(2)} μs</strong> across all executions</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-danger"><h6>Peak Duration</h6>';
+    html += `<strong>${maxDuration.toFixed(2)} μs</strong> worst execution</div></div>`;
+    
+    html += '</div>';
+    
+    // Worst performing queries table
+    html += '<h6 class="mt-3 mb-2">Top 10 Queries with Parameter Sniffing Issues</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+    html += '<thead><tr><th>Query ID</th><th>Executions</th><th>Avg Duration (μs)</th><th>Max Duration (μs)</th><th>Variance Score</th><th>Severity</th></tr></thead><tbody>';
+    
+    worstQueries.forEach(query => {
+        let severity = '<span class="badge bg-success">Low</span>';
+        if (query.varianceScore > 5) {
+            severity = '<span class="badge bg-danger">High</span>';
+        } else if (query.varianceScore > 2) {
+            severity = '<span class="badge bg-warning">Medium</span>';
+        }
+        
+        html += '<tr>' +
+            '<td><strong>' + query.query_id + '</strong></td>' +
+            '<td>' + query.executionCount + '</td>' +
+            '<td>' + query.avgDuration.toFixed(2) + '</td>' +
+            '<td>' + query.maxDuration.toFixed(2) + '</td>' +
+            '<td>' + query.varianceScore.toFixed(2) + '</td>' +
+            '<td>' + severity + '</td>' +
+        '</tr>';
+    });
+    
+    html += '</tbody></table></div>';
+    
+    // Recommendations section
+    html += '<div class="mt-3 p-3 bg-light rounded">';
+    html += '<h6><i class="fas fa-lightbulb me-2"></i>Parameter Sniffing Mitigation Recommendations</h6>';
+    html += '<div class="row">';
+    html += '<div class="col-md-6">';
+    html += '<strong>For specific queries:</strong><br>';
+    html += '<code class="text-primary">OPTION (OPTIMIZE FOR UNKNOWN)</code><br>';
+    html += '<code class="text-primary">OPTION (RECOMPILE)</code>';
+    html += '</div>';
+    html += '<div class="col-md-6">';
+    html += '<strong>Database-level settings:</strong><br>';
+    html += '<code class="text-primary">ALTER DATABASE SCOPED CONFIGURATION SET PARAMETER_SNIFFING = OFF;</code>';
+    html += '</div>';
+    html += '</div>';
+    html += '</div>';
+    
+    container.innerHTML = html;
+}
+
+
+function collectDatabaseMetrics() {
+    const btn = event.target;
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Collecting...';
+    btn.disabled = true;
+
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+
+    fetch('/database/database/' + databaseId + '/collect-metrics/', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': '{{ csrf_token }}',
+            'Content-Type': 'application/x-www-form-urlencoded',
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('✅ Database metrics collected successfully!\n\n' + data.message);
+            // Reload the page to show new data
+            setTimeout(() => window.location.reload(), 1000);
+        } else {
+            alert('❌ Failed to collect database metrics!\n\n' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('❌ Error collecting database metrics: ' + error);
+    })
+    .finally(() => {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    });
+}
+
+
+
+function loadDatabaseFileSizes() {
+    const databaseId = JSON.parse(document.getElementById('database-id').textContent);
+    
+    fetch(`/database/database/${databaseId}/file-sizes-bg/`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.success) {
+                const fileSizes = Array.isArray(data.file_sizes) ? data.file_sizes : [];
+                createDriveStatusChart(fileSizes);
+            } else {
+                console.error('Failed to load database file sizes:', data ? data.error : 'Unknown error');
+                createDriveStatusChart([]);
+            }
+        })
+        .catch(error => {
+            console.error('Error loading database file sizes:', error);
+            createDriveStatusChart([]);
+        });
+}
+
+function createDriveStatusChart(fileSizes) {
+    if (charts.drive && typeof charts.drive.destroy === 'function') {
+        charts.drive.destroy();
+    }
+    
+    const ctx = document.getElementById('driveChart');
+    if (!ctx) {
+        console.warn('Drive chart canvas not found');
+        return;
+    }
+    
+    if (!fileSizes || !Array.isArray(fileSizes) || fileSizes.length === 0) {
+        const container = ctx.closest('.card-body');
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-database fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Database File Data</h6>
+                    <p class="text-muted">No files found for this database or unable to collect file information.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Group files by type for better visualization
+    const dataFiles = fileSizes.filter(file => file.file_type === 'ROWS');
+    const logFiles = fileSizes.filter(file => file.file_type === 'LOG');
+    
+    // Create labels using file names
+    const labels = fileSizes.map(file => {
+        // Extract filename from full path for cleaner display
+        const fileName = file.file_name;
+        const fileType = file.file_category;
+        return `${fileName} (${fileType})`;
+    });
+    
+    const fileSizesGB = fileSizes.map(file => file.file_size_gb);
+    const fileSizesMB = fileSizes.map(file => file.file_size_mb);
+    
+    // Color code by file type
+    const colors = fileSizes.map(file => {
+        if (file.file_type === 'ROWS') {
+            return 'rgba(52, 152, 219, 0.7)'; // Blue for data files
+        } else if (file.file_type === 'LOG') {
+            return 'rgba(243, 156, 18, 0.7)'; // Orange for log files
+        } else {
+            return 'rgba(155, 89, 182, 0.7)'; // Purple for other types
+        }
+    });
+    
+    const borderColors = fileSizes.map(file => {
+        if (file.file_type === 'ROWS') {
+            return '#3498db';
+        } else if (file.file_type === 'LOG') {
+            return '#f39c12';
+        } else {
+            return '#9b59b6';
+        }
+    });
+    
+    charts.drive = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'File Size (GB)',
+                    data: fileSizesGB,
+                    backgroundColor: colors,
+                    borderColor: borderColors,
+                    borderWidth: 1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Database Files'
+                    },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: {
+                        display: true,
+                        text: 'File Size (GB)'
+                    },
+                    beginAtZero: true
+                }
+            },
+            plugins: {
+                legend: {
+                    display: false // Hide legend since colors indicate file types
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(tooltipItems) {
+                            const index = tooltipItems[0].dataIndex;
+                            const file = fileSizes[index];
+                            return file.file_name;
+                        },
+                        label: function(context) {
+                            const index = context.dataIndex;
+                            const file = fileSizes[index];
+                            return [
+                                `File Type: ${file.file_category}`,
+                                `Size: ${file.file_size_mb.toFixed(1)} MB (${file.file_size_gb.toFixed(3)} GB)`
+                            ];
+                        },
+                        afterLabel: function(context) {
+                            const index = context.dataIndex;
+                            const file = fileSizes[index];
+                            return `Path: ${file.physical_name}`;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    
+    // Add summary information below the chart
+    const container = ctx.closest('.card-body');
+    if (container) {
+        const totalDataFileSize = dataFiles.reduce((sum, file) => sum + file.file_size_mb, 0);
+        const totalLogFileSize = logFiles.reduce((sum, file) => sum + file.file_size_mb, 0);
+        const totalSize = totalDataFileSize + totalLogFileSize;
+        
+        const summaryHtml = `
+            <div class="mt-3 p-3 bg-light rounded">
+                <h6 class="mb-2"><i class="fas fa-info-circle me-2"></i>Database File Summary</h6>
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="text-center">
+                            <h5 class="text-primary">${dataFiles.length}</h5>
+                            <small class="text-muted">Data Files</small>
+                            <br><small class="text-primary">${(totalDataFileSize / 1024).toFixed(2)} GB</small>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-center">
+                            <h5 class="text-warning">${logFiles.length}</h5>
+                            <small class="text-muted">Log Files</small>
+                            <br><small class="text-warning">${(totalLogFileSize / 1024).toFixed(2)} GB</small>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-center">
+                            <h5 class="text-success">${(totalSize / 1024).toFixed(2)} GB</h5>
+                            <small class="text-muted">Total Size</small>
+                            <br><small class="text-success">${totalSize.toFixed(1)} MB</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        
+        // Append summary if it doesn't exist
+        let existingSummary = container.querySelector('.bg-light.rounded');
+        if (existingSummary) {
+            existingSummary.remove();
+        }
+        container.insertAdjacentHTML('beforeend', summaryHtml);
+    }
+    
+                            console.log(`✅ Drive Status chart updated with ${fileSizes.length} files`);
+}
+
+function updatePlanChangeChart(data) {
+    if (window.planChangeChart && typeof window.planChangeChart.destroy === 'function') {
+        window.planChangeChart.destroy();
+    }
+    
+    const ctx = document.getElementById('planChangeChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Plan Change chart');
+        const container = ctx ? ctx.closest('.card-body') : null;
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-history fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Plan Change Data</h6>
+                    <p class="text-muted">No query plan changes detected or Query Store is not enabled.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    // Prepare data for chart
+    const queryIds = data.map(item => `Query ${item.query_id}`);
+    const currentDurations = data.map(item => safeNumber(item['MAX(current_duration_sec)']));
+    const previousDurations = data.map(item => safeNumber(item['MAX(previous_duration_sec)']));
+    
+    window.planChangeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: queryIds,
+            datasets: [
+                {
+                    label: 'Current Plan Duration (sec)',
+                    data: currentDurations,
+                    backgroundColor: 'rgba(52, 152, 219, 0.7)',
+                    borderColor: '#3498db',
+                    borderWidth: 1
+                },
+                {
+                    label: 'Previous Plan Duration (sec)',
+                    data: previousDurations,
+                    backgroundColor: 'rgba(231, 76, 60, 0.7)',
+                    borderColor: '#e74c3c',
+                    borderWidth: 1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Query ID'
+                    },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    title: {
+                        display: true,
+                        text: 'Duration (seconds)'
+                    },
+                    beginAtZero: true
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(tooltipItems) {
+                            const index = tooltipItems[0].dataIndex;
+                            return `Query ID: ${data[index].query_id}`;
+                        },
+                        label: function(context) {
+                            const value = context.parsed.y;
+                            const label = context.dataset.label;
+                            return `${label}: ${value.toFixed(4)} sec`;
+                        },
+                        afterLabel: function(context) {
+                            const index = context.dataIndex;
+                            const current = currentDurations[index];
+                            const previous = previousDurations[index];
+                            const improvement = previous > 0 ? ((previous - current) / previous * 100) : 0;
+                            
+                            if (improvement > 0) {
+                                return `Performance Improvement: ${improvement.toFixed(1)}%`;
+                            } else if (improvement < 0) {
+                                return `Performance Degradation: ${Math.abs(improvement).toFixed(1)}%`;
+                            } else {
+                                return 'No significant change';
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updatePlanChangeDetails(data) {
+    const container = document.getElementById('planChangeDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No plan change data available</div>';
+        }
+        return;
+    }
+    
+    // Calculate summary statistics
+    const improvements = [];
+    const degradations = [];
+    
+    data.forEach(item => {
+        const current = Number(item['MAX(current_duration_sec)']) || 0;
+        const previous = Number(item['MAX(previous_duration_sec)']) || 0;
+        
+        if (previous > 0) {
+            const improvement = ((previous - current) / previous * 100);
+            if (improvement > 5) {
+                improvements.push({
+                    query_id: item.query_id,
+                    improvement: improvement,
+                    current: current,
+                    previous: previous
+                });
+            } else if (improvement < -5) {
+                degradations.push({
+                    query_id: item.query_id,
+                    degradation: Math.abs(improvement),
+                    current: current,
+                    previous: previous
+                });
+            }
+        }
+    });
+    
+    const totalQueries = data.length;
+    const improvedQueries = improvements.length;
+    const degradedQueries = degradations.length;
+    const unchangedQueries = totalQueries - improvedQueries - degradedQueries;
+    
+    let html = `
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <div class="text-center p-3 bg-success text-white rounded">
+                    <h4>${improvedQueries}</h4>
+                    <small>Improved</small>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="text-center p-3 bg-danger text-white rounded">
+                    <h4>${degradedQueries}</h4>
+                    <small>Degraded</small>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="text-center p-3 bg-secondary text-white rounded">
+                    <h4>${unchangedQueries}</h4>
+                    <small>Unchanged</small>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="text-center p-3 bg-primary text-white rounded">
+                    <h4>${totalQueries}</h4>
+                    <small>Total</small>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Show top improvements
+    if (improvements.length > 0) {
+        html += `
+            <div class="mb-3">
+                <h6 class="text-success"><i class="fas fa-arrow-up me-2"></i>Top Performance Improvements</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Query ID</th>
+                                <th>Previous Duration</th>
+                                <th>Current Duration</th>
+                                <th>Improvement</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+        `;
+        
+        improvements.sort((a, b) => b.improvement - a.improvement).slice(0, 5).forEach(item => {
+            html += `
+                <tr>
+                    <td>Query ${item.query_id}</td>
+                    <td>${item.previous.toFixed(4)}s</td>
+                    <td>${item.current.toFixed(4)}s</td>
+                    <td class="text-success">${item.improvement.toFixed(1)}%</td>
+                </tr>
+            `;
+        });
+        
+        html += '</tbody></table></div></div>';
+    }
+    
+    // Show top degradations
+    if (degradations.length > 0) {
+        html += `
+            <div class="mb-3">
+                <h6 class="text-danger"><i class="fas fa-arrow-down me-2"></i>Performance Degradations</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>Query ID</th>
+                                <th>Previous Duration</th>
+                                <th>Current Duration</th>
+                                <th>Degradation</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+        `;
+        
+        degradations.sort((a, b) => b.degradation - a.degradation).slice(0, 5).forEach(item => {
+            html += `
+                <tr>
+                    <td>Query ${item.query_id}</td>
+                    <td>${item.previous.toFixed(4)}s</td>
+                    <td>${item.current.toFixed(4)}s</td>
+                    <td class="text-danger">+${item.degradation.toFixed(1)}%</td>
+                </tr>
+            `;
+        });
+        
+        html += '</tbody></table></div></div>';
+    }
+    
+    html += `
+        <div class="alert alert-info">
+            <h6><i class="fas fa-info-circle me-2"></i>Analysis Summary</h6>
+            <p class="mb-1">This chart shows performance changes when SQL Server switches between different execution plans for the same query.</p>
+            <p class="mb-0">Large differences may indicate parameter sniffing issues or plan instability.</p>
+        </div>
+    `;
+    
+    container.innerHTML = html;
+}
+
+function updateTrivialPlanChart(data) {
+    if (window.trivialPlanChart && typeof window.trivialPlanChart.destroy === 'function') {
+        window.trivialPlanChart.destroy();
+    }
+    
+    const ctx = document.getElementById('trivialPlanChart');
+    if (!ctx || !data || !Array.isArray(data) || data.length === 0) {
+        console.warn('No data available for Trivial Plan chart');
+        const container = ctx ? ctx.closest('.card-body') : null;
+        if (container) {
+            container.innerHTML = `
+                <div class="text-center py-4">
+                    <i class="fas fa-code fa-3x text-muted mb-3"></i>
+                    <h6 class="text-muted">No Trivial Plan Data</h6>
+                    <p class="text-muted">No queries with trivial plan issues found or Query Store is not enabled.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+    
+    // Helper function to safely get numeric value
+    const safeNumber = (value) => {
+        const num = Number(value);
+        return isNaN(num) ? 0 : num;
+    };
+    
+    // Group data by hour for better visualization
+    const groupedData = {};
+    data.forEach(item => {
+        const hour = item.last_execution_time;
+        if (!groupedData[hour]) {
+            groupedData[hour] = {
+                hour: hour,
+                queries: [],
+                totalAvgDuration: 0,
+                queryCount: 0
+            };
+        }
+        groupedData[hour].queries.push({
+            query_id: item.query_id,
+            avg_duration: safeNumber(item['AVG(avg_duration)'])
+        });
+        groupedData[hour].totalAvgDuration += safeNumber(item['AVG(avg_duration)']);
+        groupedData[hour].queryCount++;
+    });
+    
+    // Convert to array and sort by time
+    const sortedData = Object.values(groupedData).sort((a, b) => new Date(a.hour) - new Date(b.hour));
+    
+    const hours = sortedData.map(item => {
+        const date = new Date(item.hour);
+        return date.toLocaleString(); // Format as readable date and time
+    });
+    const avgDurations = sortedData.map(item => item.totalAvgDuration / item.queryCount);
+    const queryCounts = sortedData.map(item => item.queryCount);
+    
+    window.trivialPlanChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: hours,
+            datasets: [
+                {
+                    label: 'Average Duration (μs)',
+                    data: avgDurations,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    fill: false,
+                    yAxisID: 'y',
+                    tension: 0.4
+                },
+                {
+                    label: 'Query Count',
+                    data: queryCounts,
+                    borderColor: '#3498db',
+                    backgroundColor: 'rgba(52, 152, 219, 0.1)',
+                    fill: false,
+                    yAxisID: 'y1',
+                    tension: 0.4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: 'Execution Time'
+                    },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: {
+                        display: true,
+                        text: 'Average Duration (μs)'
+                    },
+                    beginAtZero: true
+                },
+                y1: {
+                    type: 'linear',
+                    display: true,
+                    position: 'right',
+                    title: {
+                        display: true,
+                        text: 'Query Count'
+                    },
+                    beginAtZero: true,
+                    grid: {
+                        drawOnChartArea: false
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top'
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(tooltipItems) {
+                            return `Time: ${tooltipItems[0].label}`;
+                        },
+                        label: function(context) {
+                            if (context.datasetIndex === 0) {
+                                return `Avg Duration: ${context.parsed.y.toFixed(2)} μs`;
+                            } else {
+                                return `Query Count: ${context.parsed.y}`;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateTrivialPlanDetails(data) {
+    const container = document.getElementById('trivialPlanDetails');
+    if (!container || !data || !Array.isArray(data) || data.length === 0) {
+        if (container) {
+            container.innerHTML = '<div class="alert alert-info">No trivial plan data available</div>';
+        }
+        return;
+    }
+    
+    // Calculate summary statistics
+    const avgDurations = data.map(item => Number(item['AVG(avg_duration)']) || 0);
+    const uniqueQueries = [...new Set(data.map(item => item.query_id))];
+    
+    const totalQueries = uniqueQueries.length;
+    const avgDuration = avgDurations.reduce((sum, val) => sum + val, 0) / avgDurations.length;
+    const maxDuration = Math.max(...avgDurations);
+    const problemQueries = avgDurations.filter(duration => duration > avgDuration * 2).length;
+    
+    // Group by query ID to find worst performing queries
+    const queryGroups = {};
+    data.forEach(item => {
+        const queryId = item.query_id;
+        if (!queryGroups[queryId]) {
+            queryGroups[queryId] = {
+                query_id: queryId,
+                executions: [],
+                avgDuration: 0,
+                maxDuration: 0,
+                executionCount: 0
+            };
+        }
+        const duration = Number(item['AVG(avg_duration)']) || 0;
+        queryGroups[queryId].executions.push({
+            time: item.last_execution_time,
+            duration: duration
+        });
+        queryGroups[queryId].avgDuration += duration;
+        queryGroups[queryId].maxDuration = Math.max(queryGroups[queryId].maxDuration, duration);
+        queryGroups[queryId].executionCount++;
+    });
+    
+    // Calculate averages and sort by worst performance
+    const worstQueries = Object.values(queryGroups)
+        .map(query => ({
+            ...query,
+            avgDuration: query.avgDuration / query.executionCount,
+            varianceScore: query.maxDuration / (query.avgDuration / query.executionCount) // Higher variance indicates parameter sniffing
+        }))
+        .sort((a, b) => b.varianceScore - a.varianceScore)
+        .slice(0, 10);
+    
+    let html = '<div class="row mt-3">';
+    
+    // Summary cards
+    html += '<div class="col-md-3"><div class="alert alert-primary"><h6>Total Affected Queries</h6>';
+    html += `<strong>${totalQueries}</strong> queries with trivial plans</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-warning"><h6>Problem Queries</h6>';
+    html += `<strong>${problemQueries}</strong> queries with high variance</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-info"><h6>Average Duration</h6>';
+    html += `<strong>${avgDuration.toFixed(2)} μs</strong> across all executions</div></div>`;
+    
+    html += '<div class="col-md-3"><div class="alert alert-danger"><h6>Peak Duration</h6>';
+    html += `<strong>${maxDuration.toFixed(2)} μs</strong> worst execution</div></div>`;
+    
+    html += '</div>';
+    
+    // Worst performing queries table
+    html += '<h6 class="mt-3 mb-2">Top 10 Queries with Trivial Plan Issues</h6>';
+    html += '<div class="table-responsive"><table class="table table-sm table-striped">';
+    html += '<thead><tr><th>Query ID</th><th>Executions</th><th>Avg Duration (μs)</th><th>Max Duration (μs)</th><th>Variance Score</th><th>Severity</th></tr></thead><tbody>';
+    
+    worstQueries.forEach(query => {
+        let severity = '<span class="badge bg-success">Low</span>';
+        if (query.varianceScore > 5) {
+            severity = '<span class="badge bg-danger">High</span>';
+        } else if (query.varianceScore > 2) {
+            severity = '<span class="badge bg-warning">Medium</span>';
+        }
+        
+        html += '<tr>' +
+            '<td><strong>' + query.query_id + '</strong></td>' +
+            '<td>' + query.executionCount + '</td>' +
+            '<td>' + query.avgDuration.toFixed(2) + '</td>' +
+            '<td>' + query.maxDuration.toFixed(2) + '</td>' +
+            '<td>' + query.varianceScore.toFixed(2) + '</td>' +
+            '<td>' + severity + '</td>' +
+        '</tr>';
+    });
+    
+    html += '</tbody></table></div>';
+    
+    // Recommendations section
+    html += '<div class="mt-3 p-3 bg-light rounded">';
+    html += '<h6><i class="fas fa-lightbulb me-2"></i>Trivial Plan Mitigation Recommendations</h6>';
+    html += '<div class="row">';
+    html += '<div class="col-md-6">';
+    html += '<strong>For specific queries:</strong><br>';
+    html += '<code class="text-primary">OPTION (OPTIMIZE FOR UNKNOWN)</code><br>';
+    html += '<code class="text-primary">OPTION (RECOMPILE)</code>';
+    html += '</div>';
+    html += '<div class="col-md-6">';
+    html += '<strong>Database-level settings:</strong><br>';
+    html += '<code class="text-primary">ALTER DATABASE SCOPED CONFIGURATION SET PARAMETER_SNIFFING = OFF;</code>';
+    html += '</div>';
+    html += '</div>';
+    html += '</div>';
+    
+    container.innerHTML = html;
+}
+</script>
+{% endblock %} 

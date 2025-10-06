@@ -1,0 +1,250 @@
+{% extends 'base.html' %}
+
+{% block title %}System Monitoring - ActMon{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="mb-0">
+                        <i class="fas fa-server me-2"></i>System Monitoring
+                    </h2>
+                    <p class="text-muted mb-0">Local Server: {{ server_name }} ({{ server_ip }})</p>
+                </div>
+                <div class="text-end">
+                    <small class="text-muted d-block">Last updated: <span id="lastUpdated"></span></small>
+                    <button class="btn btn-primary btn-sm" onclick="refreshData()">
+                        <i class="fas fa-sync-alt me-1"></i>Refresh
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body p-3">
+                    <div class="d-flex flex-wrap gap-2">
+                        <span class="badge bg-primary me-2">
+                            <i class="fas fa-server me-1"></i>System Monitoring (Current Page)
+                        </span>
+                        <a href="/dashboard/" class="btn btn-outline-secondary btn-sm">
+                            <i class="fas fa-home me-1"></i>Main Dashboard
+                        </a>
+                        <a href="/alerts/" class="btn btn-outline-info btn-sm">
+                            <i class="fas fa-desktop me-1"></i>System Alerts
+                        </a>
+                        <a href="/database/dashboard/" class="btn btn-outline-success btn-sm">
+                            <i class="fas fa-database me-1"></i>Database Dashboard
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- System Overview -->
+    <div class="row mb-4">
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-primary shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">
+                                CPU Usage
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cpu_percent|floatformat:1 }}%</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-microchip fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-success shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">
+                                Memory Usage
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">
+                                {% if memory %}
+                                    {{ memory.percent|floatformat:1 }}%
+                                {% else %}
+                                    N/A
+                                {% endif %}
+                            </div>
+                            {% if memory %}
+                                <div class="text-xs text-muted">
+                                    {{ memory.used|filesizeformat }} / {{ memory.total|filesizeformat }}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-memory fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-info shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
+                                Disk Partitions
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ disk_data|length }}</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-hdd fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6 mb-4">
+            <div class="card border-left-warning shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-warning text-uppercase mb-1">
+                                Server Status
+                            </div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">Online</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-check-circle fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Disk Usage Details -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-hdd me-2"></i>Disk Usage Details
+                    </h6>
+                </div>
+                <div class="card-body">
+                    {% if disk_data %}
+                        <div class="row">
+                            {% for disk in disk_data %}
+                            <div class="col-xl-4 col-lg-6 mb-3">
+                                <div class="card h-100 border-left-{% if disk.status == 'critical' %}danger{% elif disk.status == 'warning' %}warning{% else %}success{% endif %}">
+                                    <div class="card-body p-3">
+                                        <div class="d-flex justify-content-between align-items-start">
+                                            <div class="flex-grow-1">
+                                                <h6 class="mb-1 text-dark">{{ disk.mountpoint }}</h6>
+                                                <p class="text-muted small mb-1">{{ disk.device }} ({{ disk.filesystem }})</p>
+                                                <div class="progress mb-2" style="height: 8px;">
+                                                    <div class="progress-bar bg-{% if disk.status == 'critical' %}danger{% elif disk.status == 'warning' %}warning{% else %}success{% endif %}" 
+                                                         role="progressbar" 
+                                                         style="width: {{ disk.usage_percent }}%"
+                                                         aria-valuenow="{{ disk.usage_percent }}" 
+                                                         aria-valuemin="0" 
+                                                         aria-valuemax="100">
+                                                    </div>
+                                                </div>
+                                                <small class="text-muted">
+                                                    <i class="fas fa-hdd me-1"></i>{{ disk.used_gb }}GB / {{ disk.total_gb }}GB 
+                                                    ({{ disk.usage_percent }}%)
+                                                </small>
+                                                <br>
+                                                <small class="text-info">
+                                                    <i class="fas fa-server me-1"></i>
+                                                    <strong>{{ server_name }}</strong> ({{ server_ip }})
+                                                </small>
+                                            </div>
+                                            <span class="badge bg-{% if disk.status == 'critical' %}danger{% elif disk.status == 'warning' %}warning{% else %}success{% endif %} ms-2">
+                                                {% if disk.status == 'critical' %}Critical{% elif disk.status == 'warning' %}Warning{% else %}Normal{% endif %}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="text-center py-4">
+                            <i class="fas fa-hdd fa-3x text-muted mb-3"></i>
+                            <h6 class="text-muted">No Disk Data Available</h6>
+                            <p class="text-muted mb-0">Unable to retrieve disk usage information</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- System Information -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-info-circle me-2"></i>System Information
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h6><i class="fas fa-server me-2"></i>Server Details</h6>
+                            <ul class="list-unstyled">
+                                <li><strong>Hostname:</strong> {{ server_name }}</li>
+                                <li><strong>IP Address:</strong> {{ server_ip }}</li>
+                                <li><strong>Location:</strong> Local Monitoring Server</li>
+                                <li><strong>Data Source:</strong> System Monitoring (psutil)</li>
+                            </ul>
+                        </div>
+                        <div class="col-md-6">
+                            <h6><i class="fas fa-chart-line me-2"></i>Current Metrics</h6>
+                            <ul class="list-unstyled">
+                                <li><strong>CPU Usage:</strong> {{ cpu_percent|floatformat:1 }}%</li>
+                                {% if memory %}
+                                <li><strong>Memory Usage:</strong> {{ memory.percent|floatformat:1 }}%</li>
+                                <li><strong>Memory Used:</strong> {{ memory.used|filesizeformat }}</li>
+                                <li><strong>Memory Total:</strong> {{ memory.total|filesizeformat }}</li>
+                                {% else %}
+                                <li><strong>Memory Usage:</strong> N/A</li>
+                                {% endif %}
+                                <li><strong>Disk Partitions:</strong> {{ disk_data|length }}</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function refreshData() {
+    location.reload();
+}
+
+// Set last updated time
+document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+});
+</script>
+{% endblock %} 

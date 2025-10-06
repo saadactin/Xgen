@@ -1,0 +1,1995 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Historical Data Dashboard - Database Monitoring{% endblock %}
+
+{% block extra_css %}
+<style>
+    .metric-card {
+        border-left: 4px solid;
+        transition: transform 0.2s;
+    }
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    .metric-high { border-left-color: #dc3545; }
+    .metric-medium { border-left-color: #ffc107; }
+    .metric-good { border-left-color: #28a745; }
+    .metric-info { border-left-color: #17a2b8; }
+    
+    .chart-container {
+        position: relative;
+        height: 400px;
+        margin-bottom: 20px;
+    }
+    
+    .time-range-selector {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 20px;
+    }
+    
+    .alert-item {
+        border-left: 4px solid;
+        margin-bottom: 10px;
+        padding: 10px;
+        background: white;
+        border-radius: 4px;
+    }
+    .alert-critical { border-left-color: #dc3545; }
+    .alert-high { border-left-color: #fd7e14; }
+    .alert-medium { border-left-color: #ffc107; }
+    .alert-low { border-left-color: #20c997; }
+    
+    .summary-stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 15px;
+        margin-bottom: 30px;
+    }
+    
+    .dropdown-item.active {
+        background-color: #007bff;
+        color: white;
+    }
+    
+    .dropdown-item.active:hover {
+        background-color: #0056b3;
+        color: white;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Page Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h3 mb-0 text-gray-800">
+                        <i class="fas fa-chart-line me-2"></i>Historical Data Dashboard
+                    </h1>
+                    <p class="text-muted mb-0">Analyze historical performance trends and patterns</p>
+                </div>
+                <div>
+                    <a href="{% url 'database_monitoring:dashboard' %}" class="btn btn-outline-primary me-2">
+                        <i class="fas fa-tachometer-alt me-2"></i>Live Dashboard
+                    </a>
+                    <a href="{% url 'database_monitoring:ml_insights_dashboard' %}" class="btn btn-outline-success me-2">
+                        <i class="fas fa-brain me-2"></i>ML Insights
+                    </a>
+                    <button class="btn btn-outline-secondary" onclick="refreshData()">
+                        <i class="fas fa-sync-alt me-2"></i>Refresh
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Time Range Selector -->
+    <div class="time-range-selector">
+        <div class="row align-items-center">
+            <div class="col-md-4">
+                <h6 class="mb-2"><i class="fas fa-server me-2"></i>Select Server</h6>
+                <select class="form-select" id="serverSelector" onchange="changeServer()">
+                    {% for server in servers %}
+                    <option value="{{ server.id }}" {% if selected_server.id == server.id %}selected{% endif %}>
+                        {{ server.name }} ({{ server.hostname }})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <h6 class="mb-2"><i class="fas fa-clock me-2"></i>Time Range</h6>
+                <div class="btn-group" role="group">
+                    {% for range_key, range_label, hours in time_ranges %}
+                    <a href="?server={{ selected_server.id }}&range={{ range_key }}" 
+                       class="btn {% if selected_range == range_key %}btn-primary{% else %}btn-outline-primary{% endif %}">
+                        {{ range_label }}
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-muted">
+                    <small>
+                        <i class="fas fa-info-circle me-1"></i>
+                        Showing data for <strong>{{ selected_server.name }}</strong> from {{ time_threshold|date:"M d, Y H:i" }} to now
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Selected Server Information -->
+    <div class="alert alert-primary mb-4">
+        <div class="d-flex align-items-center">
+            <i class="fas fa-server fa-2x me-3"></i>
+            <div>
+                <h6 class="alert-heading mb-1">Currently Viewing: {{ selected_server.name }}</h6>
+                <p class="mb-0">
+                    <strong>Host:</strong> {{ selected_server.hostname }} | 
+                    <strong>Type:</strong> {{ selected_server.get_database_type_display }} | 
+                    <strong>Status:</strong> 
+                    {% if selected_server.is_active %}
+                        <span class="badge bg-success">Active</span>
+                    {% else %}
+                        <span class="badge bg-danger">Inactive</span>
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Statistics -->
+    <div class="summary-stats">
+
+        <div class="card metric-card {% if metrics_summary.avg_cpu > 80 %}metric-high{% elif metrics_summary.avg_cpu > 60 %}metric-medium{% else %}metric-good{% endif %} h-100 py-2" style="cursor: pointer;" onclick="showCpuDetails()">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-uppercase mb-1">
+                            Avg CPU Usage - {{ selected_server.name }}
+                        </div>
+                        <div id="cpu-metric" class="h5 mb-0 font-weight-bold text-gray-800">
+                            {{ metrics_summary.avg_cpu|default:0|floatformat:1 }}%
+                        </div>
+                        <small class="text-muted">Max: {{ metrics_summary.max_cpu|default:0|floatformat:1 }}% <i class="fas fa-external-link-alt fa-xs"></i></small>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-microchip fa-2x text-gray-300"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card metric-card metric-info h-100 py-2" style="cursor: pointer;" onclick="showConnectionsModal()">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-info text-uppercase mb-1">
+                            Avg Connections - {{ selected_server.name }}
+                        </div>
+                        <div id="connections-metric" class="h5 mb-0 font-weight-bold text-gray-800">
+                            {{ metrics_summary.avg_connections|default:0|floatformat:0 }}
+                        </div>
+                        <small class="text-muted">Max: {{ metrics_summary.max_connections|default:0|floatformat:0 }} <i class="fas fa-external-link-alt fa-xs"></i></small>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-users fa-2x text-gray-300"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card metric-card {% if metrics_summary.avg_buffer_cache < 90 %}metric-high{% elif metrics_summary.avg_buffer_cache < 95 %}metric-medium{% else %}metric-good{% endif %} h-100 py-2" style="cursor: pointer;" onclick="showBufferCacheDetails()">
+            <div class="card-body">
+                <div class="row no-gutters align-items-center">
+                    <div class="col mr-2">
+                        <div class="text-xs font-weight-bold text-uppercase mb-1">
+                            Avg Buffer Cache - {{ selected_server.name }}
+                        </div>
+                        <div id="buffer-cache-metric" class="h5 mb-0 font-weight-bold text-gray-800">
+                            {{ metrics_summary.avg_buffer_cache|default:0|floatformat:1 }}%
+                        </div>
+                        <small class="text-muted">Min: {{ metrics_summary.min_buffer_cache|default:0|floatformat:1 }}%</small>
+                    </div>
+                    <div class="col-auto">
+                        <i class="fas fa-memory fa-2x text-gray-300"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts and Analysis -->
+    <div class="row mb-4">
+        <!-- Historical Trends Chart -->
+        <div class="col-xl-8 col-lg-8">
+            <div class="card shadow mb-4">
+                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                    <h6 class="m-0 font-weight-bold text-primary">Historical Performance Trends - {{ selected_server.name }}</h6>
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-primary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="fas fa-chart-line me-1"></i>Chart Options
+                        </button>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" href="#" onclick="showMetric('all')">All Metrics</a></li>
+                            <li><a class="dropdown-item" href="#" onclick="showMetric('cpu')">CPU Usage</a></li>
+                            <li><a class="dropdown-item" href="#" onclick="showMetric('memory')">Memory Usage</a></li>
+                            <li><a class="dropdown-item" href="#" onclick="showMetric('connections')">Connections</a></li>
+                            <li><a class="dropdown-item" href="#" onclick="showMetric('buffer_cache')">Buffer Cache</a></li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="chart-container">
+                        <canvas id="historicalTrendsChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+    </div>
+
+    <!-- Server List -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card shadow mb-4">
+                <div class="card-header py-3">
+                    <h6 class="m-0 font-weight-bold text-primary">
+                        <i class="fas fa-server me-2"></i>Servers Historical Overview
+                    </h6>
+                </div>
+                <div class="card-body">
+                    {% if servers %}
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Server</th>
+                                    <th>Type</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for server in servers %}
+                                <tr class="clickable-row" data-href="{% url 'database_monitoring:server_historical_dashboard' server.id %}?range={{ selected_range }}" 
+                                    style="cursor: pointer;">
+                                    <td>
+                                        <div class="d-flex align-items-center">
+                                            <div class="mr-3">
+                                                <div class="icon-circle bg-{% if server.is_active %}success{% else %}danger{% endif %}">
+                                                    <i class="fas fa-server text-white"></i>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="font-weight-bold">{{ server.name }}</div>
+                                                <div class="text-muted small">{{ server.hostname }}</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-info">{{ server.get_database_type_display }}</span>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-{% if server.is_active %}success{% else %}danger{% endif %}">
+                                            {% if server.is_active %}Active{% else %}Inactive{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="text-muted">Available</span>
+                                    </td>
+                                    <td>
+                                        <div class="btn-group" role="group">
+                                            <a href="{% url 'database_monitoring:server_historical_dashboard' server.id %}?range={{ selected_range }}" 
+                                               class="btn btn-sm btn-outline-primary">
+                                                <i class="fas fa-chart-line me-1"></i>Dashboard
+                                            </a>
+                                            <a href="{% url 'database_monitoring:server_historical_detail' server.id %}?hours={{ selected_hours }}" 
+                                               class="btn btn-sm btn-outline-secondary">
+                                                <i class="fas fa-list me-1"></i>Details
+                                            </a>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <i class="fas fa-server fa-3x text-muted mb-3"></i>
+                        <h5 class="text-muted">No Servers Found</h5>
+                        <p class="text-muted">Add database servers to start monitoring historical data.</p>
+                        <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-primary">
+                            <i class="fas fa-plus me-2"></i>Add Database Server
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Connections Detail Modal -->
+<div class="modal fade" id="connectionsModal" tabindex="-1" aria-labelledby="connectionsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="connectionsModalLabel">
+                    <i class="fas fa-users me-2"></i>Connection Details Analysis
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="connectionsModalContent">
+                    <div class="text-center py-4">
+                        <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+                        <p class="text-muted mt-2">Loading connection details...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" onclick="exportConnectionsData()">
+                    <i class="fas fa-download me-1"></i>Export Data
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Buffer Cache Detail Modal -->
+<div class="modal fade" id="bufferCacheModal" tabindex="-1" aria-labelledby="bufferCacheModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="bufferCacheModalLabel">
+                    <i class="fas fa-memory me-2"></i>Buffer Cache Details Analysis
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="bufferCacheModalContent">
+                    <div class="text-center py-4">
+                        <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+                        <p class="text-muted mt-2">Loading buffer cache details...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" onclick="exportBufferCacheData()">
+                    <i class="fas fa-download me-1"></i>Export Data
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- CPU Detail Modal -->
+<div class="modal fade" id="cpuModal" tabindex="-1" aria-labelledby="cpuModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cpuModalLabel">
+                    <i class="fas fa-microchip me-2"></i>CPU Usage Details Analysis
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="cpuModalContent">
+                    <div class="text-center py-4">
+                        <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+                        <p class="text-muted mt-2">Loading CPU details...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" onclick="exportCpuData()">
+                    <i class="fas fa-download me-1"></i>Export Data
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendor/chartjs/chart.min.js' %}"></script>
+
+
+
+<script>
+jQuery(document).ready(function($) {
+    try {
+        loadHistoricalCharts();
+        
+        // Handle clickable table rows with vanilla JavaScript to avoid jQuery conflicts
+        setupClickableRows();
+    } catch (error) {
+        console.error('Error initializing dashboard:', error);
+    }
+});
+
+function setupClickableRows() {
+    // Use vanilla JavaScript to avoid jQuery conflicts
+    document.addEventListener('click', function(e) {
+        const clickableRow = e.target.closest('.clickable-row');
+        if (clickableRow) {
+            e.preventDefault();
+            const href = clickableRow.getAttribute('data-href');
+            if (href && typeof href === 'string' && href.trim() !== '') {
+                window.location.href = href;
+            }
+        }
+    });
+}
+
+function loadHistoricalCharts() {
+    loadTrendsChart();
+    
+    // Load actual metrics data for trends chart
+    loadMetricsData();
+}
+
+function loadMetricsData() {
+    const serverId = document.getElementById('serverSelector').value;
+    const url = `{% url 'database_monitoring:historical_dashboard_api' %}?server=${serverId}&range={{ selected_range }}`;
+    
+    fetch(url)
+        .then(response => response.json())
+        .then(data => {
+            updateSummaryStats(data);
+            updateChart(data);
+            updatePerformanceSummary(data);
+            updateDetailedAnalysis(data);
+        })
+        .catch(error => {
+            console.error('Error loading historical data:', error);
+            showNotification('Failed to load historical data', 'error');
+        });
+}
+
+function formatDataForChart(data, range) {
+    const formattedLabels = data.timestamps.map(timestamp => {
+        const date = new Date(timestamp);
+        
+        // Format based on time range
+        const options = {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+            timeZone: 'Asia/Kolkata',
+            timeZoneName: 'short'
+        };
+        
+        if (range === '1h' || range === '6h') {
+            // Show time only for short ranges
+            return date.toLocaleTimeString([], options);
+        } else if (range === '24h') {
+            // Show time for 24h
+            return date.toLocaleTimeString([], options);
+        } else if (range === '7d') {
+            // Show day and time for week view
+            return date.toLocaleDateString([], {
+                month: 'short',
+                day: 'numeric',
+                timeZone: 'Asia/Kolkata'
+            }) + ' ' + date.toLocaleTimeString([], options);
+        } else {
+            // Show date for longer ranges
+            return date.toLocaleDateString([], {
+                month: 'short',
+                day: 'numeric',
+                timeZone: 'Asia/Kolkata'
+            });
+        }
+    });
+    
+    return {
+        labels: formattedLabels,
+        cpuData: data.cpu_usage,
+        memoryData: data.memory_usage_percent,
+        connectionsData: data.connections,
+        bufferCacheData: data.buffer_cache_hit_ratio
+    };
+}
+
+function showLoadingIndicator() {
+    const ctx = document.getElementById('historicalTrendsChart');
+    if (ctx) {
+        const container = ctx.closest('.card-body');
+        if (container) {
+            container.innerHTML = `
+                <div class="chart-container">
+                    <canvas id="historicalTrendsChart"></canvas>
+                    <div class="text-center py-4">
+                        <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+                        <p class="text-muted mt-2">Loading historical data...</p>
+                    </div>
+                </div>
+            `;
+        }
+    }
+}
+
+function updateTrendsChart(data, selectedMetric = 'all') {
+    const ctx = document.getElementById('historicalTrendsChart');
+    if (!ctx) {
+        console.warn('Historical trends chart canvas not found');
+        return;
+    }
+    
+    // Clear existing chart if it exists
+    if (window.historicalChart && typeof window.historicalChart.destroy === 'function') {
+        window.historicalChart.destroy();
+    }
+    
+    // Determine which datasets to show based on selected metric
+    const datasets = [];
+    
+    if (selectedMetric === 'all' || selectedMetric === 'cpu') {
+        datasets.push({
+            label: 'CPU Usage %',
+            data: data.cpuData,
+            borderColor: '#e74c3c',
+            backgroundColor: 'rgba(231, 76, 60, 0.1)',
+            tension: 0.4,
+            fill: false,
+            yAxisID: 'percentage'
+        });
+    }
+    
+    if (selectedMetric === 'all' || selectedMetric === 'memory') {
+        datasets.push({
+            label: 'Memory Usage %',
+            data: data.memoryData,
+            borderColor: '#3498db',
+            backgroundColor: 'rgba(52, 152, 219, 0.1)',
+            tension: 0.4,
+            fill: false,
+            yAxisID: 'percentage'
+        });
+    }
+    
+    if (selectedMetric === 'all' || selectedMetric === 'buffer_cache') {
+        datasets.push({
+            label: 'Buffer Cache %',
+            data: data.bufferCacheData,
+            borderColor: '#27ae60',
+            backgroundColor: 'rgba(39, 174, 96, 0.1)',
+            tension: 0.4,
+            fill: false,
+            yAxisID: 'percentage'
+        });
+    }
+    
+    if (selectedMetric === 'all' || selectedMetric === 'connections') {
+        datasets.push({
+            label: 'Connections',
+            data: data.connectionsData,
+            borderColor: '#f39c12',
+            backgroundColor: 'rgba(243, 156, 18, 0.1)',
+            tension: 0.4,
+            fill: false,
+            yAxisID: 'connections'
+        });
+    }
+    
+    // Configure scales based on selected metric
+    const scales = {
+        x: {
+            title: {
+                display: true,
+                text: 'Time'
+            }
+        }
+    };
+    
+    // Add appropriate Y-axes based on what's being displayed
+    if (selectedMetric === 'connections') {
+        scales.connections = {
+            type: 'linear',
+            display: true,
+            position: 'left',
+            title: {
+                display: true,
+                text: 'Number of Connections'
+            },
+            beginAtZero: true
+        };
+    } else if (selectedMetric === 'all') {
+        scales.percentage = {
+            type: 'linear',
+            display: true,
+            position: 'left',
+            title: {
+                display: true,
+                text: 'Percentage (%)'
+            },
+            beginAtZero: true,
+            max: 100
+        };
+        scales.connections = {
+            type: 'linear',
+            display: true,
+            position: 'right',
+            title: {
+                display: true,
+                text: 'Connections'
+            },
+            beginAtZero: true,
+            grid: {
+                drawOnChartArea: false,
+            }
+        };
+    } else {
+        scales.percentage = {
+            type: 'linear',
+            display: true,
+            position: 'left',
+            title: {
+                display: true,
+                text: 'Percentage (%)'
+            },
+            beginAtZero: true,
+            max: 100
+        };
+    }
+    
+    try {
+        const chartCtx = ctx.getContext('2d');
+        window.historicalChart = new Chart(chartCtx, {
+            type: 'line',
+            data: {
+                labels: data.labels,
+                datasets: datasets
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: scales,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false
+                    }
+                },
+                elements: {
+                    point: {
+                        radius: 3,
+                        hoverRadius: 6
+                    }
+                }
+            }
+        });
+        
+        // Update active filter styling
+        updateFilterButtons(selectedMetric);
+        
+        console.log('Historical trends chart updated with metric:', selectedMetric);
+    } catch (error) {
+        console.error('Error creating trends chart:', error);
+        showChartError('historicalTrendsChart');
+    }
+}
+
+function updateFilterButtons(selectedMetric) {
+    // Remove active class from all filter buttons
+    document.querySelectorAll('.dropdown-menu .dropdown-item').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    
+    // Add active class to selected filter
+    const activeButton = document.querySelector(`[onclick="showMetric('${selectedMetric}')"]`);
+    if (activeButton) {
+        activeButton.classList.add('active');
+    }
+    
+    // Update dropdown button text
+    const dropdownButton = document.querySelector('.dropdown-toggle');
+    if (dropdownButton) {
+        const metricNames = {
+            'all': 'All Metrics',
+            'cpu': 'CPU Usage',
+            'memory': 'Memory Usage', 
+            'connections': 'Connections',
+            'buffer_cache': 'Buffer Cache'
+        };
+        
+        const icon = '<i class="fas fa-chart-line me-1"></i>';
+        dropdownButton.innerHTML = icon + (metricNames[selectedMetric] || 'Chart Options');
+    }
+}
+
+function showMetric(metric) {
+    console.log('Switching to metric:', metric);
+    
+    // Store current metric selection
+    window.currentMetric = metric;
+    
+    // Update dropdown button text
+    const dropdownButton = document.querySelector('.dropdown-toggle');
+    if (dropdownButton) {
+        const metricNames = {
+            'all': 'All Metrics',
+            'cpu': 'CPU Usage',
+            'memory': 'Memory Usage', 
+            'connections': 'Connections',
+            'buffer_cache': 'Buffer Cache'
+        };
+        
+        const icon = '<i class="fas fa-chart-line me-1"></i>';
+        dropdownButton.innerHTML = icon + (metricNames[metric] || 'Chart Options');
+    }
+    
+    // Remove active class from all dropdown items
+    document.querySelectorAll('.dropdown-item').forEach(item => {
+        item.classList.remove('active');
+    });
+    
+    // Add active class to selected filter
+    const activeButton = document.querySelector(`[onclick="showMetric('${metric}')"]`);
+    if (activeButton) {
+        activeButton.classList.add('active');
+    }
+    
+    // Re-load data with current metric filter
+    loadMetricsData();
+}
+
+function loadTrendsChart() {
+    // This function is now just a placeholder - actual loading happens in loadMetricsData
+    const ctx = document.getElementById('historicalTrendsChart');
+    if (!ctx) {
+        console.warn('Historical trends chart canvas not found');
+        showChartError('historicalTrendsChart');
+        return;
+    }
+    
+    // Don't show loading message here - it will be handled by loadMetricsData
+}
+
+function showChartError(canvasId) {
+    const canvas = document.getElementById(canvasId);
+    if (canvas) {
+        const container = canvas.closest('.card-body');
+        if (container) {
+            container.innerHTML = `
+                <div class="chart-error text-center py-5">
+                    <i class="fas fa-chart-line fa-3x text-muted mb-3"></i>
+                    <h5 class="text-muted">Chart Not Available</h5>
+                    <p class="text-muted">Unable to load chart data at this time.</p>
+                    <button class="btn btn-outline-primary btn-sm" onclick="loadHistoricalCharts()">
+                        <i class="fas fa-refresh me-1"></i>Retry
+                    </button>
+                </div>
+            `;
+        }
+    }
+}
+
+function showNoDataMessage() {
+    const ctx = document.getElementById('historicalTrendsChart');
+    if (ctx) {
+        const container = ctx.closest('.card-body');
+        if (container) {
+            container.innerHTML = `
+                <div class="chart-error text-center py-5">
+                    <i class="fas fa-database fa-3x text-muted mb-3"></i>
+                    <h5 class="text-muted">No Data Available</h5>
+                    <p class="text-muted">Add database servers to see historical performance trends.</p>
+                    <a href="{% url 'database_monitoring:add_server' %}" class="btn btn-primary btn-sm">
+                        <i class="fas fa-plus me-1"></i>Add Server
+                    </a>
+                </div>
+            `;
+        }
+    }
+}
+
+
+
+function refreshData() {
+    loadHistoricalData();
+}
+
+function changeServer() {
+    const serverId = document.getElementById('serverSelector').value;
+    const currentUrl = new URL(window.location);
+    currentUrl.searchParams.set('server', serverId);
+    window.location.href = currentUrl.toString();
+}
+
+// Connections Modal Functions
+function showConnectionsModal() {
+    const modal = new bootstrap.Modal(document.getElementById('connectionsModal'));
+    modal.show();
+    loadConnectionsData();
+}
+
+function loadConnectionsData() {
+    const contentDiv = document.getElementById('connectionsModalContent');
+    const urlParams = new URLSearchParams(window.location.search);
+    const range = urlParams.get('range') || '24h';
+    const serverId = document.getElementById('serverSelector').value;
+    
+    // Show loading
+    contentDiv.innerHTML = `
+        <div class="text-center py-4">
+            <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+            <p class="text-muted mt-2">Loading connection details...</p>
+        </div>
+    `;
+    
+    // Fetch connection data for specific server
+    fetch(`{% url 'database_monitoring:historical_dashboard_api' %}?server=${serverId}&range=${range}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.timestamps && data.connections) {
+                displayConnectionsAnalysis(data);
+            } else {
+                contentDiv.innerHTML = `
+                    <div class="alert alert-warning">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        No connection data available for the selected time range.
+                    </div>
+                `;
+            }
+        })
+        .catch(error => {
+            console.error('Error loading connections data:', error);
+            contentDiv.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-times-circle me-2"></i>
+                    Error loading connection data. Please try again.
+                </div>
+            `;
+        });
+}
+
+function displayConnectionsAnalysis(data) {
+    const contentDiv = document.getElementById('connectionsModalContent');
+    
+    // Calculate connection statistics
+    const connections = data.connections || [];
+    const maxConnections = Math.max(...connections);
+    const avgConnections = connections.reduce((a, b) => a + b, 0) / connections.length;
+    const highConnectionThreshold = avgConnections * 1.5;
+    
+    // Find peak connection periods
+    const peakPeriods = [];
+    for (let i = 0; i < connections.length; i++) {
+        if (connections[i] > highConnectionThreshold) {
+            peakPeriods.push({
+                timestamp: data.timestamps[i],
+                connections: connections[i],
+                timeFormatted: new Date(data.timestamps[i]).toLocaleString()
+            });
+        }
+    }
+    
+    // Sort by connection count (highest first)
+    peakPeriods.sort((a, b) => b.connections - a.connections);
+    
+    let html = `
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body text-center">
+                        <h4 class="text-primary">${Math.round(avgConnections)}</h4>
+                        <small class="text-muted">Average Connections</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body text-center">
+                        <h4 class="text-warning">${maxConnections}</h4>
+                        <small class="text-muted">Peak Connections</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card bg-light">
+                    <div class="card-body text-center">
+                        <h4 class="text-info">${peakPeriods.length}</h4>
+                        <small class="text-muted">High Connection Periods</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Add current detailed connection breakdown by database
+    if (data.detailed_connections && data.detailed_connections.by_database) {
+        const detailedConnections = data.detailed_connections.by_database;
+        const totalCurrent = data.detailed_connections.total;
+        
+        html += `
+            <h6 class="mb-3">
+                <i class="fas fa-database me-2"></i>Current Connections by Database
+                <small class="text-muted">(Total: ${totalCurrent})</small>
+            </h6>
+            <div class="table-responsive mb-4">
+                <table class="table table-sm table-hover">
+                    <thead>
+                        <tr>
+                            <th>Database</th>
+                            <th>Status</th>
+                            <th>Connection Count</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+        
+        detailedConnections.forEach(conn => {
+            const severity = conn.count > 10 ? 'warning' : 
+                           conn.count > 5 ? 'info' : 'success';
+            const statusClass = conn.status === 'running' ? 'success' : 
+                              conn.status === 'sleeping' ? 'info' : 
+                              conn.status === 'background' ? 'secondary' : 'warning';
+            
+            html += `
+                <tr>
+                    <td><strong>${conn.database || 'Unknown'}</strong></td>
+                    <td><span class="badge bg-${statusClass}">${conn.status}</span></td>
+                    <td><span class="badge bg-${severity}">${conn.count}</span></td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+    }
+    
+    if (peakPeriods.length > 0) {
+        html += `
+            <h6 class="mb-3">
+                <i class="fas fa-chart-line me-2"></i>Peak Connection Periods
+                <small class="text-muted">(Above ${Math.round(highConnectionThreshold)} connections)</small>
+            </h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Connections</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+        
+        peakPeriods.slice(0, 10).forEach(period => {
+            const severity = period.connections > avgConnections * 2 ? 'danger' : 
+                           period.connections > avgConnections * 1.5 ? 'warning' : 'info';
+            const status = period.connections > avgConnections * 2 ? 'Critical' : 
+                          period.connections > avgConnections * 1.5 ? 'High' : 'Elevated';
+            
+            html += `
+                <tr>
+                    <td>${period.timeFormatted}</td>
+                    <td><strong>${period.connections}</strong></td>
+                    <td><span class="badge bg-${severity}">${status}</span></td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+    } else {
+        html += `
+            <div class="alert alert-success">
+                <i class="fas fa-check-circle me-2"></i>
+                No concerning connection spikes detected in this time period.
+            </div>
+        `;
+    }
+    
+    // Add connection trend chart
+    html += `
+        <h6 class="mb-3 mt-4">
+            <i class="fas fa-chart-area me-2"></i>Connection Trend
+        </h6>
+        <div class="chart-container" style="height: 200px;">
+            <canvas id="connectionsTrendChart"></canvas>
+        </div>
+    `;
+    
+    contentDiv.innerHTML = html;
+    
+    // Create the trend chart
+    setTimeout(() => {
+        createConnectionsTrendChart(data);
+    }, 100);
+}
+
+function createConnectionsTrendChart(data) {
+    const ctx = document.getElementById('connectionsTrendChart');
+    if (!ctx) return;
+    
+    const labels = data.timestamps.map(ts => {
+        const date = new Date(ts);
+        return date.toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+    });
+    
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Connections',
+                data: data.connections,
+                borderColor: '#17a2b8',
+                backgroundColor: 'rgba(23, 162, 184, 0.1)',
+                tension: 0.4,
+                fill: true
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    title: {
+                        display: true,
+                        text: 'Connections'
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: false
+                }
+            }
+        }
+    });
+}
+
+function exportConnectionsData() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const range = urlParams.get('range') || '24h';
+    
+    // Create download link for CSV
+    const link = document.createElement('a');
+    link.href = `{% url 'database_monitoring:historical_dashboard_api' %}?range=${range}&format=csv`;
+    link.download = `connections_data_${range}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+// Buffer Cache Modal Functions
+function showBufferCacheDetails() {
+    const modal = new bootstrap.Modal(document.getElementById('bufferCacheModal'));
+    modal.show();
+    loadBufferCacheData();
+}
+
+function loadBufferCacheData() {
+    const contentDiv = document.getElementById('bufferCacheModalContent');
+    const urlParams = new URLSearchParams(window.location.search);
+    const range = urlParams.get('range') || '24h';
+    const serverId = document.getElementById('serverSelector').value;
+    
+    // Show loading
+    contentDiv.innerHTML = `
+        <div class="text-center py-4">
+            <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+            <p class="text-muted mt-2">Loading buffer cache details...</p>
+        </div>
+    `;
+    
+    // Fetch buffer cache data for specific server
+    fetch(`{% url 'database_monitoring:historical_dashboard_api' %}?server=${serverId}&range=${range}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.timestamps && data.buffer_cache_hit_ratio) {
+                displayBufferCacheAnalysis(data);
+            } else {
+                contentDiv.innerHTML = `
+                    <div class="alert alert-warning">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        No buffer cache data available for the selected time range.
+                    </div>
+                `;
+            }
+        })
+        .catch(error => {
+            console.error('Error loading buffer cache data:', error);
+            contentDiv.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-times-circle me-2"></i>
+                    Error loading buffer cache data. Please try again.
+                </div>
+            `;
+        });
+}
+
+function displayBufferCacheAnalysis(data) {
+    const contentDiv = document.getElementById('bufferCacheModalContent');
+    
+    // Calculate buffer cache statistics
+    const bufferCache = data.buffer_cache_hit_ratio || [];
+    const timestamps = data.timestamps || [];
+    const maxBufferCache = Math.max(...bufferCache);
+    const avgBufferCache = bufferCache.reduce((a, b) => a + b, 0) / bufferCache.length;
+    const minBufferCache = Math.min(...bufferCache);
+    
+    // Define critical thresholds
+    const CRITICAL_THRESHOLD = 80; // Below 80% is critical
+    const WARNING_THRESHOLD = 90;  // Below 90% is warning
+    const OPTIMAL_THRESHOLD = 95;  // Above 95% is optimal
+    
+    // Analyze performance issues
+    const criticalPeriods = [];
+    const warningPeriods = [];
+    const optimalPeriods = [];
+    
+    for (let i = 0; i < bufferCache.length; i++) {
+        const value = bufferCache[i];
+        const timestamp = timestamps[i];
+        const timeFormatted = new Date(timestamp).toLocaleString();
+        
+        if (value < CRITICAL_THRESHOLD) {
+            criticalPeriods.push({ value, timestamp, timeFormatted, severity: 'critical' });
+        } else if (value < WARNING_THRESHOLD) {
+            warningPeriods.push({ value, timestamp, timeFormatted, severity: 'warning' });
+        } else if (value >= OPTIMAL_THRESHOLD) {
+            optimalPeriods.push({ value, timestamp, timeFormatted, severity: 'optimal' });
+        }
+    }
+    
+    // Determine overall status
+    let overallStatus = 'optimal';
+    let statusColor = 'success';
+    let statusIcon = 'check-circle';
+    let statusText = 'Optimal Performance';
+    
+    if (criticalPeriods.length > 0) {
+        overallStatus = 'critical';
+        statusColor = 'danger';
+        statusIcon = 'exclamation-triangle';
+        statusText = 'Critical Issues Detected';
+    } else if (warningPeriods.length > 0) {
+        overallStatus = 'warning';
+        statusColor = 'warning';
+        statusIcon = 'exclamation-circle';
+        statusText = 'Performance Warnings';
+    }
+    
+    let html = `
+        <!-- Overall Status Alert -->
+        <div class="alert alert-${statusColor} mb-4">
+            <div class="d-flex align-items-center">
+                <i class="fas fa-${statusIcon} fa-2x me-3"></i>
+                <div>
+                    <h6 class="alert-heading mb-1">${statusText}</h6>
+                    <p class="mb-0">
+                        ${criticalPeriods.length > 0 ? `${criticalPeriods.length} critical periods detected` : ''}
+                        ${warningPeriods.length > 0 ? `${warningPeriods.length} warning periods detected` : ''}
+                        ${optimalPeriods.length > 0 ? `${optimalPeriods.length} optimal periods` : ''}
+                    </p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Performance Summary Cards -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card ${avgBufferCache < WARNING_THRESHOLD ? 'border-danger' : avgBufferCache < OPTIMAL_THRESHOLD ? 'border-warning' : 'border-success'}">
+                    <div class="card-body text-center">
+                        <h4 class="${avgBufferCache < CRITICAL_THRESHOLD ? 'text-danger' : avgBufferCache < WARNING_THRESHOLD ? 'text-warning' : 'text-success'}">${avgBufferCache.toFixed(1)}%</h4>
+                        <small class="text-muted">Average Hit Ratio</small>
+                        ${avgBufferCache < CRITICAL_THRESHOLD ? '<br><small class="text-danger">Critical</small>' : 
+                          avgBufferCache < WARNING_THRESHOLD ? '<br><small class="text-warning">Warning</small>' : 
+                          '<br><small class="text-success">Good</small>'}
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-success">
+                    <div class="card-body text-center">
+                        <h4 class="text-success">${maxBufferCache.toFixed(1)}%</h4>
+                        <small class="text-muted">Peak Performance</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card ${minBufferCache < CRITICAL_THRESHOLD ? 'border-danger' : 'border-warning'}">
+                    <div class="card-body text-center">
+                        <h4 class="${minBufferCache < CRITICAL_THRESHOLD ? 'text-danger' : 'text-warning'}">${minBufferCache.toFixed(1)}%</h4>
+                        <small class="text-muted">Lowest Performance</small>
+                        ${minBufferCache < CRITICAL_THRESHOLD ? '<br><small class="text-danger">Critical</small>' : '<br><small class="text-warning">Poor</small>'}
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-info">
+                    <div class="card-body text-center">
+                        <h4 class="text-info">${bufferCache.length}</h4>
+                        <small class="text-muted">Data Points</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Add critical periods analysis
+    if (criticalPeriods.length > 0) {
+        html += `
+            <div class="alert alert-danger mb-4">
+                <h6 class="alert-heading">
+                    <i class="fas fa-exclamation-triangle me-2"></i>Critical Performance Issues
+                </h6>
+                <p class="mb-2">Buffer cache hit ratio dropped below ${CRITICAL_THRESHOLD}% in ${criticalPeriods.length} periods:</p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Hit Ratio</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+        `;
+        
+        criticalPeriods.slice(0, 10).forEach(period => {
+            html += `
+                <tr>
+                    <td>${period.timeFormatted}</td>
+                    <td><strong class="text-danger">${period.value.toFixed(1)}%</strong></td>
+                    <td><span class="badge bg-danger">Critical</span></td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                        </tbody>
+                    </table>
+                </div>
+                ${criticalPeriods.length > 10 ? `<small class="text-muted">Showing first 10 of ${criticalPeriods.length} critical periods</small>` : ''}
+            </div>
+        `;
+    }
+    
+    // Add warning periods analysis
+    if (warningPeriods.length > 0) {
+        html += `
+            <div class="alert alert-warning mb-4">
+                <h6 class="alert-heading">
+                    <i class="fas fa-exclamation-circle me-2"></i>Performance Warnings
+                </h6>
+                <p class="mb-2">Buffer cache hit ratio between ${WARNING_THRESHOLD}% and ${CRITICAL_THRESHOLD}% in ${warningPeriods.length} periods:</p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Hit Ratio</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+        `;
+        
+        warningPeriods.slice(0, 5).forEach(period => {
+            html += `
+                <tr>
+                    <td>${period.timeFormatted}</td>
+                    <td><strong class="text-warning">${period.value.toFixed(1)}%</strong></td>
+                    <td><span class="badge bg-warning">Warning</span></td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                        </tbody>
+                    </table>
+                </div>
+                ${warningPeriods.length > 5 ? `<small class="text-muted">Showing first 5 of ${warningPeriods.length} warning periods</small>` : ''}
+            </div>
+        `;
+    }
+    
+    // Add performance recommendations
+    html += `
+        <div class="card mb-4">
+            <div class="card-header">
+                <h6 class="mb-0">
+                    <i class="fas fa-lightbulb me-2"></i>Performance Recommendations
+                </h6>
+            </div>
+            <div class="card-body">
+                <ul class="list-unstyled mb-0">
+    `;
+    
+    if (criticalPeriods.length > 0) {
+        html += `
+            <li class="mb-2">
+                <i class="fas fa-exclamation-triangle text-danger me-2"></i>
+                <strong>Immediate Action Required:</strong> Buffer cache hit ratio is critically low. Consider:
+                <ul class="mt-1">
+                    <li>Increasing SQL Server memory allocation</li>
+                    <li>Adding more RAM to the server</li>
+                    <li>Optimizing queries to reduce memory pressure</li>
+                    <li>Reviewing and tuning database indexes</li>
+                </ul>
+            </li>
+        `;
+    } else if (warningPeriods.length > 0) {
+        html += `
+            <li class="mb-2">
+                <i class="fas fa-exclamation-circle text-warning me-2"></i>
+                <strong>Monitor Closely:</strong> Buffer cache performance is below optimal levels. Consider:
+                <ul class="mt-1">
+                    <li>Monitoring memory usage trends</li>
+                    <li>Reviewing query performance</li>
+                    <li>Planning for memory upgrades if trends continue</li>
+                </ul>
+            </li>
+        `;
+    } else {
+        html += `
+            <li class="mb-2">
+                <i class="fas fa-check-circle text-success me-2"></i>
+                <strong>Optimal Performance:</strong> Buffer cache hit ratio is excellent. Continue monitoring to maintain performance.
+            </li>
+        `;
+    }
+    
+    html += `
+                </ul>
+            </div>
+        </div>
+    `;
+    
+    // Add buffer cache trend chart
+    html += `
+        <h6 class="mb-3">
+            <i class="fas fa-chart-area me-2"></i>Buffer Cache Hit Ratio Trend
+        </h6>
+        <div class="chart-container" style="height: 200px;">
+            <canvas id="bufferCacheTrendChart"></canvas>
+        </div>
+    `;
+    
+    contentDiv.innerHTML = html;
+    
+    // Create the trend chart
+    setTimeout(() => {
+        createBufferCacheTrendChart(data);
+    }, 100);
+}
+
+function createBufferCacheTrendChart(data) {
+    const ctx = document.getElementById('bufferCacheTrendChart');
+    if (!ctx) return;
+    
+    const labels = data.timestamps.map(ts => {
+        const date = new Date(ts);
+        return date.toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+    });
+    
+    // Define thresholds for visual indicators
+    const CRITICAL_THRESHOLD = 80;
+    const WARNING_THRESHOLD = 90;
+    
+    // Create threshold lines
+    const criticalLine = new Array(data.buffer_cache_hit_ratio.length).fill(CRITICAL_THRESHOLD);
+    const warningLine = new Array(data.buffer_cache_hit_ratio.length).fill(WARNING_THRESHOLD);
+    
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Buffer Cache Hit Ratio',
+                    data: data.buffer_cache_hit_ratio,
+                    borderColor: '#28a745',
+                    backgroundColor: 'rgba(40, 167, 69, 0.1)',
+                    tension: 0.4,
+                    fill: true,
+                    borderWidth: 2
+                },
+                {
+                    label: 'Warning Threshold (90%)',
+                    data: warningLine,
+                    borderColor: '#ffc107',
+                    backgroundColor: 'rgba(255, 193, 7, 0.1)',
+                    borderWidth: 1,
+                    borderDash: [5, 5],
+                    fill: false,
+                    pointRadius: 0
+                },
+                {
+                    label: 'Critical Threshold (80%)',
+                    data: criticalLine,
+                    borderColor: '#dc3545',
+                    backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                    borderWidth: 1,
+                    borderDash: [5, 5],
+                    fill: false,
+                    pointRadius: 0
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: false,
+                    min: 0,
+                    max: 100,
+                    title: {
+                        display: true,
+                        text: 'Hit Ratio (%)'
+                    },
+                    grid: {
+                        color: function(context) {
+                            if (context.tick.value === CRITICAL_THRESHOLD) {
+                                return 'rgba(220, 53, 69, 0.3)';
+                            }
+                            if (context.tick.value === WARNING_THRESHOLD) {
+                                return 'rgba(255, 193, 7, 0.3)';
+                            }
+                            return 'rgba(0, 0, 0, 0.1)';
+                        }
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    labels: {
+                        usePointStyle: true,
+                        padding: 20
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const value = context.parsed.y;
+                            let status = '';
+                            if (value < CRITICAL_THRESHOLD) {
+                                status = ' (Critical)';
+                            } else if (value < WARNING_THRESHOLD) {
+                                status = ' (Warning)';
+                            } else {
+                                status = ' (Good)';
+                            }
+                            return context.dataset.label + ': ' + value.toFixed(1) + '%' + status;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function exportBufferCacheData() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const range = urlParams.get('range') || '24h';
+    
+    // Create download link for CSV
+    const link = document.createElement('a');
+    link.href = `{% url 'database_monitoring:historical_dashboard_api' %}?range=${range}&format=csv`;
+    link.download = `buffer_cache_data_${range}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+// CPU Modal Functions
+function showCpuDetails() {
+    const modal = new bootstrap.Modal(document.getElementById('cpuModal'));
+    modal.show();
+    loadCpuData();
+}
+
+function loadCpuData() {
+    const contentDiv = document.getElementById('cpuModalContent');
+    const urlParams = new URLSearchParams(window.location.search);
+    const range = urlParams.get('range') || '24h';
+    const serverId = document.getElementById('serverSelector').value;
+    
+    // Show loading
+    contentDiv.innerHTML = `
+        <div class="text-center py-4">
+            <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+            <p class="text-muted mt-2">Loading CPU details...</p>
+        </div>
+    `;
+    
+    // Fetch CPU data for specific server
+    fetch(`{% url 'database_monitoring:historical_dashboard_api' %}?server=${serverId}&range=${range}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.timestamps && data.cpu_usage) {
+                displayCpuAnalysis(data);
+            } else {
+                contentDiv.innerHTML = `
+                    <div class="alert alert-warning">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        No CPU data available for the selected time range.
+                    </div>
+                `;
+            }
+        })
+        .catch(error => {
+            console.error('Error loading CPU data:', error);
+            contentDiv.innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="fas fa-times-circle me-2"></i>
+                    Error loading CPU data. Please try again.
+                </div>
+            `;
+        });
+}
+
+function displayCpuAnalysis(data) {
+    const contentDiv = document.getElementById('cpuModalContent');
+    
+    // Calculate CPU statistics
+    const cpuUsage = data.cpu_usage || [];
+    const timestamps = data.timestamps || [];
+    const maxCpu = Math.max(...cpuUsage);
+    const avgCpu = cpuUsage.reduce((a, b) => a + b, 0) / cpuUsage.length;
+    const minCpu = Math.min(...cpuUsage);
+    
+    // Define critical thresholds
+    const CRITICAL_THRESHOLD = 90; // Above 90% is critical
+    const WARNING_THRESHOLD = 80;  // Above 80% is warning
+    const OPTIMAL_THRESHOLD = 70;  // Below 70% is optimal
+    
+    // Analyze performance issues
+    const criticalPeriods = [];
+    const warningPeriods = [];
+    const optimalPeriods = [];
+    
+    for (let i = 0; i < cpuUsage.length; i++) {
+        const value = cpuUsage[i];
+        const timestamp = timestamps[i];
+        const timeFormatted = new Date(timestamp).toLocaleString();
+        
+        if (value > CRITICAL_THRESHOLD) {
+            criticalPeriods.push({ value, timestamp, timeFormatted, severity: 'critical' });
+        } else if (value > WARNING_THRESHOLD) {
+            warningPeriods.push({ value, timestamp, timeFormatted, severity: 'warning' });
+        } else if (value < OPTIMAL_THRESHOLD) {
+            optimalPeriods.push({ value, timestamp, timeFormatted, severity: 'optimal' });
+        }
+    }
+    
+    // Determine overall status
+    let overallStatus = 'optimal';
+    let statusColor = 'success';
+    let statusIcon = 'check-circle';
+    let statusText = 'Optimal Performance';
+    
+    if (criticalPeriods.length > 0) {
+        overallStatus = 'critical';
+        statusColor = 'danger';
+        statusIcon = 'exclamation-triangle';
+        statusText = 'Critical Issues Detected';
+    } else if (warningPeriods.length > 0) {
+        overallStatus = 'warning';
+        statusColor = 'warning';
+        statusIcon = 'exclamation-circle';
+        statusText = 'Performance Warnings';
+    }
+    
+    let html = `
+        <!-- Overall Status Alert -->
+        <div class="alert alert-${statusColor} mb-4">
+            <div class="d-flex align-items-center">
+                <i class="fas fa-${statusIcon} fa-2x me-3"></i>
+                <div>
+                    <h6 class="alert-heading mb-1">${statusText}</h6>
+                    <p class="mb-0">
+                        ${criticalPeriods.length > 0 ? `${criticalPeriods.length} critical periods detected` : ''}
+                        ${warningPeriods.length > 0 ? `${warningPeriods.length} warning periods detected` : ''}
+                        ${optimalPeriods.length > 0 ? `${optimalPeriods.length} optimal periods` : ''}
+                    </p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Performance Summary Cards -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card ${avgCpu > WARNING_THRESHOLD ? 'border-danger' : avgCpu > OPTIMAL_THRESHOLD ? 'border-warning' : 'border-success'}">
+                    <div class="card-body text-center">
+                        <h4 class="${avgCpu > CRITICAL_THRESHOLD ? 'text-danger' : avgCpu > WARNING_THRESHOLD ? 'text-warning' : 'text-success'}">${avgCpu.toFixed(1)}%</h4>
+                        <small class="text-muted">Average CPU Usage</small>
+                        ${avgCpu > CRITICAL_THRESHOLD ? '<br><small class="text-danger">Critical</small>' : 
+                          avgCpu > WARNING_THRESHOLD ? '<br><small class="text-warning">Warning</small>' : 
+                          '<br><small class="text-success">Good</small>'}
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card ${maxCpu > CRITICAL_THRESHOLD ? 'border-danger' : 'border-warning'}">
+                    <div class="card-body text-center">
+                        <h4 class="${maxCpu > CRITICAL_THRESHOLD ? 'text-danger' : 'text-warning'}">${maxCpu.toFixed(1)}%</h4>
+                        <small class="text-muted">Peak CPU Usage</small>
+                        ${maxCpu > CRITICAL_THRESHOLD ? '<br><small class="text-danger">Critical</small>' : '<br><small class="text-warning">High</small>'}
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-success">
+                    <div class="card-body text-center">
+                        <h4 class="text-success">${minCpu.toFixed(1)}%</h4>
+                        <small class="text-muted">Lowest CPU Usage</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-info">
+                    <div class="card-body text-center">
+                        <h4 class="text-info">${cpuUsage.length}</h4>
+                        <small class="text-muted">Data Points</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // Add critical periods analysis
+    if (criticalPeriods.length > 0) {
+        html += `
+            <div class="alert alert-danger mb-4">
+                <h6 class="alert-heading">
+                    <i class="fas fa-exclamation-triangle me-2"></i>Critical Performance Issues
+                </h6>
+                <p class="mb-2">CPU usage exceeded ${CRITICAL_THRESHOLD}% in ${criticalPeriods.length} periods:</p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>CPU Usage</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+        `;
+        
+        criticalPeriods.slice(0, 10).forEach(period => {
+            html += `
+                <tr>
+                    <td>${period.timeFormatted}</td>
+                    <td><strong class="text-danger">${period.value.toFixed(1)}%</strong></td>
+                    <td><span class="badge bg-danger">Critical</span></td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                        </tbody>
+                    </table>
+                </div>
+                ${criticalPeriods.length > 10 ? `<small class="text-muted">Showing first 10 of ${criticalPeriods.length} critical periods</small>` : ''}
+            </div>
+        `;
+    }
+    
+    // Add warning periods analysis
+    if (warningPeriods.length > 0) {
+        html += `
+            <div class="alert alert-warning mb-4">
+                <h6 class="alert-heading">
+                    <i class="fas fa-exclamation-circle me-2"></i>Performance Warnings
+                </h6>
+                <p class="mb-2">CPU usage between ${WARNING_THRESHOLD}% and ${CRITICAL_THRESHOLD}% in ${warningPeriods.length} periods:</p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>CPU Usage</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+        `;
+        
+        warningPeriods.slice(0, 5).forEach(period => {
+            html += `
+                <tr>
+                    <td>${period.timeFormatted}</td>
+                    <td><strong class="text-warning">${period.value.toFixed(1)}%</strong></td>
+                    <td><span class="badge bg-warning">Warning</span></td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                        </tbody>
+                    </table>
+                </div>
+                ${warningPeriods.length > 5 ? `<small class="text-muted">Showing first 5 of ${warningPeriods.length} warning periods</small>` : ''}
+            </div>
+        `;
+    }
+    
+    // Add performance recommendations
+    html += `
+        <div class="card mb-4">
+            <div class="card-header">
+                <h6 class="mb-0">
+                    <i class="fas fa-lightbulb me-2"></i>Performance Recommendations
+                </h6>
+            </div>
+            <div class="card-body">
+                <ul class="list-unstyled mb-0">
+    `;
+    
+    if (criticalPeriods.length > 0) {
+        html += `
+            <li class="mb-2">
+                <i class="fas fa-exclamation-triangle text-danger me-2"></i>
+                <strong>Immediate Action Required:</strong> CPU usage is critically high. Consider:
+                <ul class="mt-1">
+                    <li>Identifying and optimizing resource-intensive queries</li>
+                    <li>Adding more CPU cores or upgrading hardware</li>
+                    <li>Implementing query caching and optimization</li>
+                    <li>Reviewing and tuning database indexes</li>
+                    <li>Checking for background processes consuming CPU</li>
+                </ul>
+            </li>
+        `;
+    } else if (warningPeriods.length > 0) {
+        html += `
+            <li class="mb-2">
+                <i class="fas fa-exclamation-circle text-warning me-2"></i>
+                <strong>Monitor Closely:</strong> CPU usage is elevated. Consider:
+                <ul class="mt-1">
+                    <li>Monitoring CPU usage trends</li>
+                    <li>Reviewing query performance</li>
+                    <li>Planning for hardware upgrades if trends continue</li>
+                    <li>Implementing performance monitoring alerts</li>
+                </ul>
+            </li>
+        `;
+    } else {
+        html += `
+            <li class="mb-2">
+                <i class="fas fa-check-circle text-success me-2"></i>
+                <strong>Optimal Performance:</strong> CPU usage is within acceptable limits. Continue monitoring to maintain performance.
+            </li>
+        `;
+    }
+    
+    html += `
+                </ul>
+            </div>
+        </div>
+    `;
+    
+    // Add CPU trend chart
+    html += `
+        <h6 class="mb-3">
+            <i class="fas fa-chart-area me-2"></i>CPU Usage Trend
+        </h6>
+        <div class="chart-container" style="height: 200px;">
+            <canvas id="cpuTrendChart"></canvas>
+        </div>
+    `;
+    
+    contentDiv.innerHTML = html;
+    
+    // Create the trend chart
+    setTimeout(() => {
+        createCpuTrendChart(data);
+    }, 100);
+}
+
+function createCpuTrendChart(data) {
+    const ctx = document.getElementById('cpuTrendChart');
+    if (!ctx) return;
+    
+    const labels = data.timestamps.map(ts => {
+        const date = new Date(ts);
+        return date.toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+    });
+    
+    // Define thresholds for visual indicators
+    const CRITICAL_THRESHOLD = 90;
+    const WARNING_THRESHOLD = 80;
+    
+    // Create threshold lines
+    const criticalLine = new Array(data.cpu_usage.length).fill(CRITICAL_THRESHOLD);
+    const warningLine = new Array(data.cpu_usage.length).fill(WARNING_THRESHOLD);
+    
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'CPU Usage',
+                    data: data.cpu_usage,
+                    borderColor: '#e74c3c',
+                    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+                    tension: 0.4,
+                    fill: true,
+                    borderWidth: 2
+                },
+                {
+                    label: 'Warning Threshold (80%)',
+                    data: warningLine,
+                    borderColor: '#ffc107',
+                    backgroundColor: 'rgba(255, 193, 7, 0.1)',
+                    borderWidth: 1,
+                    borderDash: [5, 5],
+                    fill: false,
+                    pointRadius: 0
+                },
+                {
+                    label: 'Critical Threshold (90%)',
+                    data: criticalLine,
+                    borderColor: '#dc3545',
+                    backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                    borderWidth: 1,
+                    borderDash: [5, 5],
+                    fill: false,
+                    pointRadius: 0
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: false,
+                    min: 0,
+                    max: 100,
+                    title: {
+                        display: true,
+                        text: 'CPU Usage (%)'
+                    },
+                    grid: {
+                        color: function(context) {
+                            if (context.tick.value === CRITICAL_THRESHOLD) {
+                                return 'rgba(220, 53, 69, 0.3)';
+                            }
+                            if (context.tick.value === WARNING_THRESHOLD) {
+                                return 'rgba(255, 193, 7, 0.3)';
+                            }
+                            return 'rgba(0, 0, 0, 0.1)';
+                        }
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    labels: {
+                        usePointStyle: true,
+                        padding: 20
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const value = context.parsed.y;
+                            let status = '';
+                            if (value > CRITICAL_THRESHOLD) {
+                                status = ' (Critical)';
+                            } else if (value > WARNING_THRESHOLD) {
+                                status = ' (Warning)';
+                            } else {
+                                status = ' (Good)';
+                            }
+                            return context.dataset.label + ': ' + value.toFixed(1) + '%' + status;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function exportCpuData() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const range = urlParams.get('range') || '24h';
+    
+    // Create download link for CSV
+    const link = document.createElement('a');
+    link.href = `{% url 'database_monitoring:historical_dashboard_api' %}?range=${range}&format=csv`;
+    link.download = `cpu_data_${range}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+// Update summary statistics
+function updateSummaryStats(data) {
+    if (!data || !data.timestamps || data.timestamps.length === 0) {
+        console.warn('No data available for summary stats');
+        return;
+    }
+    
+    // Calculate summary statistics
+    const cpuValues = data.cpu_usage || [];
+    const connectionValues = data.connections || [];
+    const bufferCacheValues = data.buffer_cache_hit_ratio || [];
+    
+    // Update CPU summary
+    if (cpuValues.length > 0) {
+        const avgCpu = cpuValues.reduce((a, b) => a + b, 0) / cpuValues.length;
+        const cpuElement = document.getElementById('cpu-metric');
+        if (cpuElement) {
+            cpuElement.textContent = `${avgCpu.toFixed(1)}%`;
+        }
+    }
+    
+    // Update connections summary
+    if (connectionValues.length > 0) {
+        const avgConnections = connectionValues.reduce((a, b) => a + b, 0) / connectionValues.length;
+        const connectionElement = document.getElementById('connections-metric');
+        if (connectionElement) {
+            connectionElement.textContent = `${Math.round(avgConnections)}`;
+        }
+    }
+    
+    // Update buffer cache summary
+    if (bufferCacheValues.length > 0) {
+        const avgBufferCache = bufferCacheValues.reduce((a, b) => a + b, 0) / bufferCacheValues.length;
+        const bufferCacheElement = document.getElementById('buffer-cache-metric');
+        if (bufferCacheElement) {
+            bufferCacheElement.textContent = `${avgBufferCache.toFixed(1)}%`;
+        }
+    }
+}
+
+// Update chart with new data
+function updateChart(data) {
+    const formattedData = formatDataForChart(data, '{{ selected_range }}');
+    const selectedMetric = window.currentMetric || 'all';
+    updateTrendsChart(formattedData, selectedMetric);
+}
+
+// Update performance summary
+function updatePerformanceSummary(data) {
+    // This function can be expanded to update performance metrics
+    console.log('Performance summary updated with new data');
+}
+
+// Update detailed analysis
+function updateDetailedAnalysis(data) {
+    // This function can be expanded to update detailed analysis sections
+    console.log('Detailed analysis updated with new data');
+}
+</script>
+{% endblock %} 

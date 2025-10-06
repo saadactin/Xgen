@@ -1,0 +1,349 @@
+==========================================
+   XGENDB-ACTBRANCH PROJECT DOCUMENTATION
+   Comprehensive Guide for Saad Sayyed
+==========================================
+
+PROJECT OVERVIEW
+================
+XgenDB-ActBranch is a comprehensive enterprise database monitoring and management system built with Django. It's designed to monitor SQL Server databases, analyze performance metrics, provide intelligent alerts, and use machine learning for predictive analytics.
+
+MAIN PURPOSE:
+- Monitor multiple SQL Server database instances in real-time
+- Collect and analyze performance metrics (CPU, Memory, Disk, I/O)
+- Provide intelligent alerting and anomaly detection
+- Use machine learning for performance forecasting
+- Support role-based access control for different user types
+- Monitor ERP URLs and external systems
+
+TECHNOLOGY STACK
+================
+Backend Framework: Django 5.0.2 (Python web framework)
+Database: PostgreSQL 17 (Primary data storage)
+Machine Learning: TensorFlow, scikit-learn, pandas, numpy
+Monitoring: SQL Server via pyodbc/pymssql
+Frontend: Bootstrap 5, HTML5, CSS3, JavaScript
+Authentication: Custom user model with role-based access
+Task Scheduling: Django APScheduler, Celery, Redis
+Charts/Visualization: Chart.js, Plotly
+
+PROJECT STRUCTURE BREAKDOWN
+===========================
+
+ROOT LEVEL FILES:
+- manage.py: Django's main management script for running commands
+- requirements.txt: All Python dependencies needed for the project
+- README.md: Basic project documentation and setup instructions
+
+MAIN DIRECTORIES:
+==================
+
+1. ActMon/ (Django Project Configuration)
+   - settings.py: Main Django settings (database config, apps, middleware)
+   - urls.py: Main URL routing (routes to monitoring and database_monitoring)
+   - wsgi.py: Web Server Gateway Interface for deployment
+   - asgi.py: Asynchronous Server Gateway Interface
+
+2. monitoring/ (Basic User Management App)
+   - models.py: User model with roles (admin, database_admin, manager, operator, viewer)
+   - views.py: Basic monitoring views and user management
+   - urls.py: URL patterns for user authentication and basic monitoring
+
+3. database_monitoring/ (Main Database Monitoring App)
+   This is the CORE of the system - handles all database monitoring functionality
+
+   Key Files:
+   - models.py: Defines all database entities
+   - apps.py: App configuration that auto-starts monitoring services
+   - urls.py: All database monitoring URLs
+
+   Sub-directories:
+   a) management/commands/ (Django Management Commands):
+      - start_continuous_collections.py: Main scheduler that runs all collections
+      - collect_sqlserver_metrics.py: Collects SQL Server performance metrics
+      - collect_sql_program_stats.py: Gathers SQL program execution stats
+      - collect_sql_average_wait_stats.py: Monitors SQL wait times
+      - collect_drive_io_stats.py: Collects disk I/O statistics
+      - setup_database_types.py: Sets up supported database types
+      - train_ml_models.py: Trains machine learning models
+      - generate_alerts.py: Creates intelligent alerts
+
+   b) ml/ (Machine Learning Module):
+      - ml_service.py: Main ML orchestrator
+      - forecasting.py: Time series forecasting for metrics
+      - anomaly_detection.py: Detects unusual patterns
+      - query_analyzer.py: Analyzes SQL query performance
+      - capacity_planner.py: Predicts capacity needs
+      - alerts.py: Intelligent alerting system
+
+   c) views/ (Web Interface Views):
+      - dashboard_views.py: Main monitoring dashboard
+      - database_views.py: Database management interfaces
+      - alert_views.py: Alert management
+      - ml_views.py: Machine learning insights
+      - historical_views.py: Historical data analysis
+
+   d) migrations/ (Database Schema Changes):
+      - Sequential files (0001_initial.py to 0033_) that track database changes
+
+4. agents/ (External Monitoring Agents)
+   - windows/erp_monitor_windows.py: Windows agent for URL/ERP monitoring
+   - linux/erp_monitor_linux.py: Linux agent for URL/ERP monitoring
+   - These agents run independently and send data to the main system
+
+5. ml_models/ (Machine Learning Model Storage)
+   - Contains JSON schema files for trained ML models
+   - Models are server-specific and metric-specific
+
+6. templates/ (HTML Templates - if exists)
+   - Django HTML templates for the web interface
+
+7. static/ (Static Files - if exists)
+   - CSS, JavaScript, and image files for the web interface
+
+DATABASE MODELS (Key Entities)
+==============================
+
+1. User (from monitoring app):
+   - Custom user with roles: admin, database_admin, manager, operator, viewer
+   - Each role has different permission levels
+   - Tracks user activity and sessions
+
+2. DatabaseType:
+   - Defines supported database types (SQL Server, MySQL, PostgreSQL)
+   - Contains connection parameters and driver information
+
+3. DatabaseServer:
+   - Represents each database server instance being monitored
+   - Contains connection details, environment info, status
+   - Links to users who can manage it
+
+4. DatabaseInstance:
+   - Individual databases within a server
+   - Tracks size, collation, backup status
+
+5. SQLServerMetrics:
+   - Core performance metrics collected every few minutes
+   - CPU usage, memory usage, connections, I/O stats
+   - Buffer cache, lock waits, page life expectancy
+
+6. DatabaseAlert:
+   - Alert system for threshold violations
+   - Severity levels: critical, high, medium, low, info
+   - Status tracking: active, acknowledged, resolved
+
+7. DatabaseWaitStats, DatabaseQuery, DiskSpaceMetrics:
+   - Specialized metrics for detailed analysis
+
+HOW THE SYSTEM WORKS
+====================
+
+STARTUP SEQUENCE:
+1. Django server starts (python manage.py runserver)
+2. apps.py automatically starts the continuous collection scheduler
+3. Scheduler runs start_continuous_collections.py every 10 minutes
+4. This triggers collection of all metrics from registered servers
+
+MONITORING FLOW:
+1. DatabaseServer objects define which servers to monitor
+2. Collection commands connect to SQL Server using pyodbc/pymssql
+3. SQL queries extract performance metrics, wait stats, I/O data
+4. Data is stored in PostgreSQL with timestamps
+5. ML models analyze patterns and generate forecasts
+6. Alerts are generated when thresholds are exceeded
+7. Web dashboard displays real-time and historical data
+
+MACHINE LEARNING PIPELINE:
+1. Historical metrics are fed into ML models
+2. Models are trained for forecasting (CPU, memory, connections)
+3. Anomaly detection identifies unusual patterns
+4. Query performance predictor analyzes SQL execution
+5. Capacity planner predicts future resource needs
+6. Intelligent alerting reduces false positives
+
+USER INTERFACE:
+1. Role-based login system
+2. Dashboard shows server status, alerts, key metrics
+3. Detailed views for each server and database
+4. Historical analysis and trending
+5. ML insights and forecasting charts
+
+AGENT SYSTEM:
+1. Windows/Linux agents monitor external URLs/ERP systems
+2. Agents send performance data to main ActMon server
+3. Location-aware monitoring for distributed systems
+
+KEY FEATURES EXPLAINED
+======================
+
+1. AUTOMATIC MONITORING:
+   - System auto-starts when Django runs
+   - Collects metrics every 10 minutes (configurable)
+   - No manual intervention needed once configured
+
+2. MULTI-SERVER SUPPORT:
+   - Monitor multiple SQL Server instances
+   - Each server can be in different environments (prod/test/dev)
+   - User assignment for access control
+
+3. COMPREHENSIVE METRICS:
+   - CPU and memory utilization
+   - Database connections and blocking
+   - Disk I/O and space usage
+   - SQL wait statistics
+   - Buffer cache performance
+   - Query execution stats
+
+4. INTELLIGENT ALERTING:
+   - ML-powered anomaly detection
+   - Threshold-based alerts
+   - Severity classification
+   - Alert acknowledgment and resolution tracking
+
+5. PERFORMANCE FORECASTING:
+   - Predicts future CPU/memory usage
+   - Connection growth trends
+   - Capacity planning assistance
+   - Early warning for potential issues
+
+6. ROLE-BASED ACCESS:
+   - Admin: Full system access
+   - Database Admin: Database monitoring access
+   - Manager: View and acknowledge alerts
+   - Operator: Limited operations access
+   - Viewer: Read-only access
+
+7. EXTERNAL MONITORING:
+   - URL monitoring agents
+   - ERP system performance tracking
+   - Network latency monitoring
+   - Location-aware deployments
+
+FILE CONNECTIONS AND RELATIONSHIPS
+==================================
+
+MAIN FLOW:
+manage.py → ActMon/settings.py → database_monitoring/apps.py → start_continuous_collections.py
+
+SETTINGS CHAIN:
+settings.py defines:
+- Database connection (PostgreSQL)
+- Installed apps (monitoring, database_monitoring)
+- Time zone (Asia/Kolkata)
+- ML model storage paths
+
+MONITORING CHAIN:
+apps.py → start_continuous_collections.py → collect_*.py commands → models.py → database
+
+ML CHAIN:
+collect_*.py → historical data → ml/ml_service.py → individual ML modules → predictions
+
+WEB INTERFACE CHAIN:
+urls.py → views/*.py → models.py → templates → user interface
+
+AGENT CHAIN:
+agents/windows/erp_monitor_windows.py → ActMon server → database_monitoring models
+
+HOW TO WORK WITH THE PROJECT
+============================
+
+1. SETUP AND RUNNING:
+   - Install dependencies: pip install -r requirements.txt
+   - Setup database: python manage.py migrate
+   - Create admin user: python manage.py createsuperuser
+   - Run server: python manage.py runserver
+   - System automatically starts monitoring
+
+2. ADDING A NEW SERVER:
+   - Log in as admin/database_admin
+   - Go to database management interface
+   - Add DatabaseServer with connection details
+   - System will automatically start monitoring it
+
+3. CUSTOMIZING MONITORING:
+   - Modify collection intervals in settings.py
+   - Add new metrics in collect_* commands
+   - Extend models.py for new data types
+   - Update ML models for new predictions
+
+4. VIEWING DATA:
+   - Dashboard: http://127.0.0.1:8000/database/
+   - Admin interface: http://127.0.0.1:8000/admin/
+   - Specific server views and drill-downs available
+
+5. MANAGING ALERTS:
+   - Configure thresholds in DatabaseAlert model
+   - View active alerts in dashboard
+   - Acknowledge and resolve alerts
+   - ML system learns from alert patterns
+
+6. DEPLOYING AGENTS:
+   - Copy agent files to target machines
+   - Configure erp_monitor_config.ini
+   - Run install scripts (install.bat for Windows)
+   - Agents report back to main server
+
+IMPORTANT CONFIGURATION
+======================
+
+Database Settings (in settings.py):
+- PostgreSQL connection for main data storage
+- DB_MONITOR_INTERVAL = 300 (5 minutes collection frequency)
+
+ML Settings:
+- Models stored in ml_models/ directory
+- Automatic retraining based on data availability
+- Error handling for model compatibility
+
+Security:
+- Role-based access control
+- Session management
+- Activity logging
+- Encrypted database passwords (in production)
+
+TROUBLESHOOTING TIPS
+===================
+
+1. If monitoring stops:
+   - Check if Django server is running
+   - Look at logs for collection errors
+   - Verify database server connectivity
+   - Check SQL Server permissions
+
+2. If ML predictions fail:
+   - Run train_ml_models command manually
+   - Check if enough historical data exists
+   - Verify model file permissions
+
+3. If agents don't connect:
+   - Check network connectivity
+   - Verify server URL in agent config
+   - Check firewall settings
+
+4. For database issues:
+   - Verify PostgreSQL is running
+   - Check database permissions
+   - Review migration status
+
+DEVELOPMENT WORKFLOW
+===================
+
+1. Understanding the codebase:
+   - Start with models.py to understand data structure
+   - Review views/ to see how data is presented
+   - Check management/commands/ for background processes
+   - Examine ml/ for intelligent features
+
+2. Making changes:
+   - Modify models → create migrations → run migrate
+   - Add new collection commands in management/commands/
+   - Extend ML capabilities in ml/ directory
+   - Update views for new user interfaces
+
+3. Testing:
+   - Use Django shell: python manage.py shell
+   - Run specific commands: python manage.py <command_name>
+   - Check logs for errors and performance
+
+This documentation provides a complete overview of the XgenDB-ActBranch system. The project is a sophisticated database monitoring platform that combines real-time data collection, machine learning analytics, and user-friendly interfaces to provide comprehensive database performance management.
+
+The system is designed to be scalable, intelligent, and user-friendly, making it suitable for enterprise environments where database performance is critical.

@@ -1,0 +1,3 @@
+@echo off
+echo Opening configuration file...
+notepad.exe erp_monitor_config.ini

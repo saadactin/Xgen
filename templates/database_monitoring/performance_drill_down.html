@@ -1,0 +1,981 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load monitoring_math %}
+
+{% block title %}Performance Drill Down - {{ server.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .drill-down-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 20px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+    
+    .metric-card {
+        border-left: 4px solid;
+        transition: all 0.3s ease;
+        cursor: pointer;
+    }
+    
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+    }
+    
+    .metric-cpu { border-left-color: #e74c3c; }
+    .metric-memory { border-left-color: #3498db; }
+    .metric-io { border-left-color: #f39c12; }
+    .metric-connections { border-left-color: #2ecc71; }
+    
+    .query-card {
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        margin-bottom: 15px;
+        transition: all 0.3s ease;
+    }
+    
+    .query-card:hover {
+        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        border-color: #007bff;
+    }
+    
+    .query-text {
+        font-family: 'Courier New', monospace;
+        background: #f8f9fa;
+        padding: 10px;
+        border-radius: 4px;
+        font-size: 12px;
+        max-height: 150px;
+        overflow-y: auto;
+    }
+    
+    .resource-breakdown {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 20px;
+    }
+    
+    .breakdown-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 0;
+        border-bottom: 1px solid #dee2e6;
+    }
+    
+    .breakdown-item:last-child {
+        border-bottom: none;
+    }
+    
+    .progress-custom {
+        height: 20px;
+        border-radius: 10px;
+        overflow: hidden;
+    }
+    
+    .chart-container {
+        position: relative;
+        height: 300px;
+        margin-bottom: 20px;
+    }
+    
+    .drill-down-tabs {
+        border-bottom: 2px solid #dee2e6;
+        margin-bottom: 20px;
+    }
+    
+    .drill-down-tab {
+        padding: 10px 20px;
+        border: none;
+        background: none;
+        color: #6c757d;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    
+    .drill-down-tab.active {
+        color: #007bff;
+        border-bottom: 2px solid #007bff;
+    }
+    
+    .severity-critical { color: #dc3545; }
+    .severity-high { color: #fd7e14; }
+    .severity-medium { color: #ffc107; }
+    .severity-low { color: #28a745; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Drill Down Header -->
+    <div class="drill-down-header">
+        <div class="row align-items-center">
+            <div class="col-md-8">
+                <h1 class="h3 mb-2">
+                    <i class="fas fa-search-plus me-2"></i>Performance Drill Down
+                </h1>
+                <p class="mb-0">
+                    <strong>{{ server.name }}</strong> • {{ metric_type|title }} Analysis
+                    {% if target_time %}
+                    • <span class="badge bg-info">Historical Analysis</span> Focused on {{ target_time|date:"M d, Y H:i" }}
+                    {% else %}
+                    • <span class="badge bg-success">Current Analysis</span> Last {{ hours }} hour{{ hours|pluralize }}
+                    {% endif %}
+                </p>
+            </div>
+            <div class="col-md-4 text-end">
+                <div class="btn-group" role="group">
+                    <a href="?metric=cpu&hours={{ hours }}" class="btn btn-outline-light {% if metric_type == 'cpu' %}active{% endif %}">
+                        <i class="fas fa-microchip me-1"></i>CPU
+                    </a>
+                    <a href="?metric=memory&hours={{ hours }}" class="btn btn-outline-light {% if metric_type == 'memory' %}active{% endif %}">
+                        <i class="fas fa-memory me-1"></i>Memory
+                    </a>
+                    <a href="?metric=io&hours={{ hours }}" class="btn btn-outline-light {% if metric_type == 'io' %}active{% endif %}">
+                        <i class="fas fa-hdd me-1"></i>I/O
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Breadcrumb -->
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'database_monitoring:dashboard' %}">Dashboard</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'database_monitoring:sqlserver_detail' server.id %}">{{ server.name }}</a></li>
+            <li class="breadcrumb-item active">Performance Drill Down</li>
+        </ol>
+    </nav>
+
+    <!-- Timestamp Debug Information -->
+    {% if target_time %}
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="alert alert-info">
+                <h6><i class="fas fa-clock me-2"></i>Drill-Down Target Time</h6>
+                <p class="mb-1"><strong>Clicked Time:</strong> {{ target_time|date:"Y-m-d H:i:s" }} IST</p>
+                <p class="mb-1"><strong>Analysis Window:</strong> {{ time_window_start|date:"M d, H:i" }} - {{ time_window_end|date:"M d, H:i" }} IST</p>
+                <p class="mb-0"><strong>Data Search Range:</strong> Actual time window shown above</p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Hidden time parameters for JavaScript -->
+    <script id="drill-down-hours" type="application/json">{{ hours }}</script>
+    <script id="drill-down-target-time" type="application/json">{% if target_time %}"{{ target_time.isoformat }}"{% else %}""{% endif %}</script>
+    
+    <!-- Debug Information -->
+    {% if user.is_superuser %}
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="alert alert-info">
+                <strong>Debug Info:</strong> 
+                Server: {{ server.name }} | 
+                Time Window: {{ time_window_start|date:"M d, H:i" }} - {{ time_window_end|date:"M d, H:i" }} | 
+                {% if resource_breakdown and resource_breakdown.top_consumers %}
+                    CPU Hogs: {{ resource_breakdown.top_consumers.cpu_hogs|length|default:0 }} | 
+                    IO Intensive: {{ resource_breakdown.top_consumers.io_intensive|length|default:0 }} | 
+                    Frequent: {{ resource_breakdown.top_consumers.frequent_queries|length|default:0 }} | 
+                    Long Running: {{ resource_breakdown.top_consumers.long_running|length|default:0 }}
+                {% else %}
+                    No resource breakdown data
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Current Server Metrics -->
+    {% if server_metrics %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-tachometer-alt me-2"></i>
+                        {% if target_time %}
+                            Historical Metrics at {{ target_time|date:"M d, Y H:i" }}
+                            <small class="text-muted ms-2">({{ server_metrics.timestamp|timesince }} ago)</small>
+                        {% else %}
+                            Current Metrics
+                            <small class="text-muted ms-2">{{ server_metrics.timestamp|timesince }} ago</small>
+                        {% endif %}
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-2">
+                            <div class="text-center">
+                                <h4 class="text-danger">{{ server_metrics.cpu_usage_percent|floatformat:1 }}%</h4>
+                                <small class="text-muted">CPU Usage</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="text-center">
+                                {% if server_metrics.total_memory_mb and server_metrics.available_physical_memory_mb %}
+                                    {% with used_memory=server_metrics.total_memory_mb|sub:server_metrics.available_physical_memory_mb %}
+                                        <h4 class="text-primary">{{ used_memory|floatformat:0 }} MB</h4>
+                                        <small class="text-muted">Memory Used ({{ server_metrics.memory_percentage_used|default:0|floatformat:1 }}%)</small>
+                                    {% endwith %}
+                                {% else %}
+                                    <h4 class="text-primary">{{ server_metrics.memory_usage_mb|floatformat:0 }} MB</h4>
+                                    <small class="text-muted">Memory Used</small>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="text-center">
+                                {% if server_metrics.total_memory_mb %}
+                                    <h4 class="text-info">{{ server_metrics.total_memory_mb|floatformat:0 }} MB</h4>
+                                    <small class="text-muted">Total Memory</small>
+                                {% else %}
+                                    <h4 class="text-info">N/A</h4>
+                                    <small class="text-muted">Total Memory</small>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="text-center">
+                                <h4 class="text-warning">{{ server_metrics.user_connections }}</h4>
+                                <small class="text-muted">Active Connections</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="text-center">
+                                <h4 class="text-success">{{ server_metrics.buffer_cache_hit_ratio|floatformat:1 }}%</h4>
+                                <small class="text-muted">Buffer Cache Hit</small>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <div class="text-center">
+                                {% if server_metrics.available_physical_memory_mb %}
+                                    <h4 class="text-secondary">{{ server_metrics.available_physical_memory_mb|floatformat:0 }} MB</h4>
+                                    <small class="text-muted">Available Memory</small>
+                                {% else %}
+                                    <h4 class="text-secondary">N/A</h4>
+                                    <small class="text-muted">Available Memory</small>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Top Resource Consuming Queries -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">
+                        <i class="fas fa-list-ol me-2"></i>Top {{ metric_type|title }} Consuming Queries
+                    </h5>
+                    <div>
+                        <button class="btn btn-sm btn-outline-primary" onclick="refreshQueries()">
+                            <i class="fas fa-sync-alt me-1"></i>Refresh
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    {% if top_queries.queries %}
+                    <div id="queriesList">
+                        {% for query in top_queries.queries %}
+                        <div class="query-card">
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-8">
+                                        <h6 class="card-title">
+                                            Query #{{ forloop.counter }}
+                                            <span class="badge bg-secondary ms-2">{{ query.query_hash|slice:":8" }}</span>
+                                        </h6>
+                                        <div class="query-text">
+                                            {{ query.query_text|truncatechars:200 }}
+                                        </div>
+                                        <div class="mt-2">
+                                            <small class="text-muted">
+                                                <i class="fas fa-user me-1"></i>{{ query.username|default:"Unknown" }}
+                                                <i class="fas fa-desktop ms-3 me-1"></i>{{ query.application_name|default:"Unknown" }}
+                                                <i class="fas fa-clock ms-3 me-1"></i>{{ query.last_execution|timesince }} ago
+                                            </small>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="row text-center">
+                                            <div class="col-6">
+                                                <h5 class="text-primary">
+                                                    {% if metric_type == 'cpu' %}
+                                                        {{ query.total_cpu_ms|floatformat:0 }} ms
+                                                        {% if query.total_cpu_ms >= 2147483647 or query.execution_count == 2147483647 %}
+                                                            <span class="badge badge-warning ms-1" data-bs-toggle="tooltip" 
+                                                                  title="⚠️ Data overflow detected! This value may be inaccurate due to SQL Server query stats overflow.">
+                                                                <i class="fas fa-exclamation-triangle"></i> OVERFLOW
+                                                            </span>
+                                                        {% endif %}
+                                                    {% elif metric_type == 'memory' %}
+                                                        {{ query.total_reads|add:query.total_writes|floatformat:0 }}
+                                                        {% if query.total_reads == 2147483647 or query.total_writes == 2147483647 %}
+                                                            <span class="badge badge-warning ms-1" data-bs-toggle="tooltip" 
+                                                                  title="⚠️ Data overflow detected! This value may be inaccurate.">
+                                                                <i class="fas fa-exclamation-triangle"></i> OVERFLOW
+                                                            </span>
+                                                        {% endif %}
+                                                    {% elif metric_type == 'io' %}
+                                                        {{ query.total_reads|add:query.total_writes|floatformat:0 }}
+                                                        {% if query.total_reads == 2147483647 or query.total_writes == 2147483647 %}
+                                                            <span class="badge badge-warning ms-1" data-bs-toggle="tooltip" 
+                                                                  title="⚠️ Data overflow detected! This value may be inaccurate.">
+                                                                <i class="fas fa-exclamation-triangle"></i> OVERFLOW
+                                                            </span>
+                                                        {% endif %}
+                                                    {% else %}
+                                                        {{ query.avg_duration_ms|floatformat:0 }} ms
+                                                    {% endif %}
+                                                </h5>
+                                                <small class="text-muted">{{ top_queries.metric_label }}</small>
+                                            </div>
+                                            <div class="col-6">
+                                                <h5 class="text-success">
+                                                    {{ query.execution_count }}
+                                                    {% if query.execution_count == 2147483647 %}
+                                                        <span class="badge badge-warning ms-1" data-bs-toggle="tooltip" 
+                                                              title="⚠️ Execution count overflow! The actual number of executions is likely much higher than 2,147,483,647.">
+                                                            <i class="fas fa-exclamation-triangle"></i> MAX
+                                                        </span>
+                                                    {% endif %}
+                                                </h5>
+                                                <small class="text-muted">Executions</small>
+                                            </div>
+                                        </div>
+                                        <div class="row text-center mt-2">
+                                            <div class="col-6">
+                                                <h6 class="text-warning">{{ query.avg_duration_ms|floatformat:0 }} ms</h6>
+                                                <small class="text-muted">Avg Duration</small>
+                                            </div>
+                                            <div class="col-6">
+                                                <h6 class="text-info">{{ query.max_duration_ms|floatformat:0 }} ms</h6>
+                                                <small class="text-muted">Max Duration</small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <i class="fas fa-search fa-3x text-muted mb-3"></i>
+                        <h5 class="text-muted">No Query Data Available</h5>
+                        <p class="text-muted">No queries found for the selected time period and metric.</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Resource Breakdown -->
+    {% if resource_breakdown %}
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-pie me-2"></i>Resource Totals
+                    </h5>
+                </div>
+                <div class="card-body resource-breakdown">
+                    <div class="breakdown-item">
+                        <span><i class="fas fa-microchip text-danger me-2"></i>Total CPU Time</span>
+                        <strong>{{ resource_breakdown.totals.cpu|floatformat:0 }} ms</strong>
+                    </div>
+                    <div class="breakdown-item">
+                        <span><i class="fas fa-eye text-primary me-2"></i>Total Reads</span>
+                        <strong>{{ resource_breakdown.totals.reads|floatformat:0 }}</strong>
+                    </div>
+                    <div class="breakdown-item">
+                        <span><i class="fas fa-edit text-warning me-2"></i>Total Writes</span>
+                        <strong>{{ resource_breakdown.totals.writes|floatformat:0 }}</strong>
+                    </div>
+                    <div class="breakdown-item">
+                        <span><i class="fas fa-play text-success me-2"></i>Total Executions</span>
+                        <strong>{{ resource_breakdown.totals.executions|floatformat:0 }}</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-line me-2"></i>Query Performance Categories
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="drill-down-tabs">
+                        <button class="drill-down-tab active" onclick="showCategory('cpu-hogs')">CPU Intensive</button>
+                        <button class="drill-down-tab" onclick="showCategory('io-intensive')">I/O Heavy</button>
+                        <button class="drill-down-tab" onclick="showCategory('frequent')">Most Executed</button>
+                        <button class="drill-down-tab" onclick="showCategory('long-running')">Slowest</button>
+                    </div>
+                    
+                    <div id="cpu-hogs" class="category-content">
+                        {% if resource_breakdown.top_consumers.cpu_hogs %}
+                            {% for query in resource_breakdown.top_consumers.cpu_hogs %}
+                            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                                <div>
+                                    <small class="text-muted">{{ query.query_text|truncatechars:50 }}</small>
+                                    <br><small class="text-muted">App: {{ query.application_name|default:"Unknown" }} | User: {{ query.username|default:"Unknown" }}</small>
+                                </div>
+                                <div class="text-end">
+                                    <strong class="text-danger">{{ query.total_cpu_ms|floatformat:0 }} <small>ms</small></strong>
+                                    <br><small class="text-muted">{{ query.execution_count }} executions</small>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="text-center py-4">
+                                <i class="fas fa-microchip fa-3x text-muted mb-3"></i>
+                                <h6 class="text-muted">No CPU-intensive queries found</h6>
+                                <p class="small text-muted">
+                                    This could mean:
+                                    <br>• No queries executed in the selected time window
+                                    <br>• Database connection issues preventing data collection
+                                    <br>• Queries are executing but not being captured
+                                </p>
+                                <div class="mt-3">
+                                    <button class="btn btn-outline-primary btn-sm me-2" onclick="window.location.reload()">
+                                        <i class="fas fa-sync-alt me-1"></i>Refresh Data
+                                    </button>
+                                    <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="btn btn-outline-success btn-sm">
+                                        <i class="fas fa-chart-line me-1"></i>Collect Metrics
+                                    </a>
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                    
+                    <div id="io-intensive" class="category-content d-none">
+                        {% if resource_breakdown.top_consumers.io_intensive %}
+                            {% for query in resource_breakdown.top_consumers.io_intensive %}
+                            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                                <div>
+                                    <small class="text-muted">{{ query.query_text|truncatechars:50 }}</small>
+                                    <br><small class="text-muted">App: {{ query.application_name|default:"Unknown" }} | User: {{ query.username|default:"Unknown" }}</small>
+                                </div>
+                                <div class="text-end">
+                                    <strong class="text-warning">{{ query.total_reads|add:query.total_writes|floatformat:0 }} <small>ops</small></strong>
+                                    <br><small class="text-muted">{{ query.execution_count }} executions</small>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="text-center py-4">
+                                <i class="fas fa-hdd fa-3x text-muted mb-3"></i>
+                                <h6 class="text-muted">No I/O intensive queries found</h6>
+                                <p class="small text-muted">No queries with significant read/write operations detected.</p>
+                            </div>
+                        {% endif %}
+                    </div>
+                    
+                    <div id="frequent" class="category-content d-none">
+                        {% if resource_breakdown.top_consumers.frequent_queries %}
+                            {% for query in resource_breakdown.top_consumers.frequent_queries %}
+                            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                                <div>
+                                    <small class="text-muted">{{ query.query_text|truncatechars:50 }}</small>
+                                    <br><small class="text-muted">App: {{ query.application_name|default:"Unknown" }} | User: {{ query.username|default:"Unknown" }}</small>
+                                </div>
+                                <div class="text-end">
+                                    <strong class="text-success">{{ query.execution_count }} <small>executions</small></strong>
+                                    <br><small class="text-muted">{{ query.avg_duration_ms|floatformat:0 }} ms avg duration</small>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="text-center py-4">
+                                <i class="fas fa-repeat fa-3x text-muted mb-3"></i>
+                                <h6 class="text-muted">No frequently executed queries found</h6>
+                                <p class="small text-muted">No queries with high execution counts detected.</p>
+                            </div>
+                        {% endif %}
+                    </div>
+                    
+                    <div id="long-running" class="category-content d-none">
+                        {% if resource_breakdown.top_consumers.long_running %}
+                            {% for query in resource_breakdown.top_consumers.long_running %}
+                            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                                <div>
+                                    <small class="text-muted">{{ query.query_text|truncatechars:50 }}</small>
+                                    <br><small class="text-muted">App: {{ query.application_name|default:"Unknown" }} | User: {{ query.username|default:"Unknown" }}</small>
+                                </div>
+                                <div class="text-end">
+                                    <strong class="text-info">{{ query.max_duration_ms|floatformat:0 }} <small>ms</small></strong>
+                                    <br><small class="text-muted">{{ query.execution_count }} executions</small>
+                                    <br><small class="text-warning">max execution time</small>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="text-center py-4">
+                                <i class="fas fa-clock fa-3x text-muted mb-3"></i>
+                                <h6 class="text-muted">No long-running queries found</h6>
+                                <p class="small text-muted">No queries with extended execution times detected.</p>
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="alert alert-warning text-center">
+                <i class="fas fa-exclamation-triangle fa-2x mb-2"></i>
+                <h5>No Performance Data Available</h5>
+                <p>Unable to load resource breakdown data. This could be because:</p>
+                <ul class="text-start">
+                    <li>No query performance data has been collected yet</li>
+                    <li>Database connection issues</li>
+                    <li>No queries executed in the selected time window</li>
+                </ul>
+                <div class="mt-3">
+                    <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="btn btn-primary me-2">
+                        <i class="fas fa-chart-line me-1"></i>Collect Metrics Now
+                    </a>
+                    <button class="btn btn-outline-secondary" onclick="window.location.reload()">
+                        <i class="fas fa-sync-alt me-1"></i>Refresh Page
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Real-time Query Monitor -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">
+                        <i class="fas fa-chart-line me-2"></i>Real-time Query Monitor - <strong>{{ server.name }}</strong>
+                    </h5>
+                    <div class="d-flex align-items-center">
+                        <button type="button" class="btn btn-outline-primary btn-sm me-2" onclick="manualRefresh()">
+                            <i class="fas fa-sync-alt me-1"></i>Refresh Now
+                        </button>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="autoRefresh" checked>
+                            <label class="form-check-label" for="autoRefresh">
+                                Auto Refresh (5s)
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <!-- Error Container -->
+                    <div id="errorContainer"></div>
+                    
+                    <div class="chart-container">
+                        <canvas id="realTimeChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Live Query List -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-list me-2"></i>Live Query Details - {{ server.name }}
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div id="liveQueryList">
+                        <div class="text-center py-3">
+                            <i class="fas fa-spinner fa-spin fa-2x mb-2"></i>
+                            <p class="text-muted">Loading live query data...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Data Status Check -->
+    {% if not has_live_data %}
+    <div class="row">
+        <div class="col-12">
+            <div class="alert alert-warning text-center">
+                <i class="fas fa-database fa-3x mb-3"></i>
+                <h4>No Live Data Available</h4>
+                <p class="mb-3">This system only works with real-time data from your SQL Server. No live query performance data has been collected yet.</p>
+                
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <h6>To get live drill-down data:</h6>
+                        <ol class="text-start">
+                            <li>Ensure your SQL Server connection is working</li>
+                            <li>Click "Test Connection" to verify connectivity</li>
+                            <li>Use "Collect Metrics" to gather real-time data</li>
+                            <li>Execute some queries on your SQL Server</li>
+                            <li>Return here to see live drill-down analysis</li>
+                        </ol>
+                    </div>
+                    <div class="col-md-6">
+                        <h6>What you'll see with live data:</h6>
+                        <ul class="text-start">
+                            <li>🔥 CPU-intensive queries from your database</li>
+                            <li>💾 Memory-consuming operations</li>
+                            <li>⚡ Read/Write latency bottlenecks</li>
+                            <li>📊 Real-time query execution metrics</li>
+                            <li>👥 User and application analysis</li>
+                        </ul>
+                    </div>
+                </div>
+                
+                <div class="mt-4">
+                    <a href="{% url 'database_monitoring:sqlserver_detail' server.id %}" class="btn btn-primary btn-lg me-3">
+                        <i class="fas fa-chart-line me-2"></i>Go Collect Live Metrics
+                    </a>
+                    <button class="btn btn-outline-secondary btn-lg" onclick="window.location.reload()">
+                        <i class="fas fa-sync-alt me-2"></i>Check Again
+                    </button>
+                </div>
+                
+                <div class="mt-4">
+                    <small class="text-muted">
+                        <strong>Note:</strong> This system does not use sample data. All metrics come directly from your SQL Server's DMVs (Dynamic Management Views).
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    {% else %}
+    <!-- Live Data Available - Show Drill-Down Analysis -->
+    {% endif %}
+</div>
+{% endblock %}
+
+{{ hours|default:1|json_script:"drill-down-hours" }}
+{{ target_time.isoformat|default:""|json_script:"drill-down-target-time" }}
+
+{% block extra_js %}
+<script src="{% static 'vendor/chartjs/chart-2.9.4.min.js' %}" onerror="this.onerror=null; this.src='https://cdn.jsdelivr.net/npm/chart.js@2.9.4';"></script>
+<script>
+let realTimeChart;
+let drillDownRefreshInterval;
+
+// Initialize real-time chart
+const ctx = document.getElementById('realTimeChart').getContext('2d');
+realTimeChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+        labels: [],
+        datasets: [{
+            label: '{{ top_queries.metric_label }}',
+            data: [],
+            backgroundColor: 'rgba(54, 162, 235, 0.6)',
+            borderColor: 'rgba(54, 162, 235, 1)',
+            borderWidth: 1
+        }]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+            yAxes: [{
+                ticks: {
+                    beginAtZero: true
+                }
+            }]
+        },
+        onClick: function(event, elements) {
+            if (elements.length > 0) {
+                const index = elements[0]._index;
+                const queryHash = realTimeChart.data.datasets[0].queryHashes[index];
+                if (queryHash) {
+                    window.open(`/database/query-detail/${queryHash}/`, '_blank');
+                }
+            }
+        }
+    }
+});
+
+// Auto-refresh functionality
+function startAutoRefresh() {
+    drillDownRefreshInterval = setInterval(refreshQueries, 5000);
+}
+
+function stopAutoRefresh() {
+    if (drillDownRefreshInterval) {
+        clearInterval(drillDownRefreshInterval);
+    }
+}
+
+// Toggle auto-refresh
+document.getElementById('autoRefresh').addEventListener('change', function() {
+    if (this.checked) {
+        startAutoRefresh();
+    } else {
+        stopAutoRefresh();
+    }
+});
+
+// Refresh queries function
+function refreshQueries() {
+    // Add timestamp to prevent browser caching
+    const timestamp = new Date().getTime();
+    
+    // Get time range parameters from JSON script tags with null checks
+    const hoursElement = document.getElementById('drill-down-hours');
+    const timestampElement = document.getElementById('drill-down-target-time');
+    
+    const pageHours = hoursElement ? JSON.parse(hoursElement.textContent) : 1;
+    const targetTimestamp = timestampElement ? JSON.parse(timestampElement.textContent) : '';
+    
+    // Build URL with time range parameters
+    let url = `/database/api/drill-down/{{ server.id }}/?metric={{ metric_type }}&_t=${timestamp}&hours=${pageHours}`;
+    
+    // Add target timestamp for historical drill-down
+    if (targetTimestamp && targetTimestamp !== '') {
+        url += `&timestamp=${encodeURIComponent(targetTimestamp)}`;
+    }
+    
+    console.log(`🔄 Refreshing drill-down data for server: {{ server.name }}`);
+    console.log(`🔗 API URL: ${url}`);
+    console.log(`⏰ Time range: ${pageHours} hours, Target: ${targetTimestamp || 'None'}`);
+    
+    fetch(url, {
+        method: 'GET',
+        headers: {
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache'
+        }
+    })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            console.log(`✅ Received ${data.queries.length} queries for server {{ server.name }}`);
+            console.log(`📊 Data timestamp: ${data.timestamp}`);
+            console.log(`📅 Time window: ${data.time_window.start} to ${data.time_window.end}`);
+            console.log(`🔢 Total queries available: ${data.total_queries_available}`);
+            
+            // Check if this is historical data
+            const isHistorical = data.time_window.target_timestamp && data.time_window.target_timestamp !== '';
+            console.log(`📈 Data type: ${isHistorical ? 'HISTORICAL' : 'LIVE'} data`);
+            if (isHistorical) {
+                console.log(`🕒 Target timestamp: ${data.time_window.target_timestamp}`);
+                console.log(`⏰ Historical window: ${data.time_window.hours} hours`);
+            }
+            
+            updateRealTimeChart(data);
+            updateQueryList(data);
+        })
+        .catch(error => {
+            console.error('❌ Error refreshing queries:', error);
+            showError(`Failed to refresh data: ${error.message}`);
+        });
+}
+
+// Update real-time chart with better data handling
+function updateRealTimeChart(data) {
+    if (!data.queries || data.queries.length === 0) {
+        console.warn('⚠️ No queries returned from API');
+        return;
+    }
+    
+    const labels = data.queries.map((q, index) => `Query ${index + 1}`);
+    const values = data.queries.map(q => q.value || 0);
+    const queryHashes = data.queries.map(q => q.query_hash);
+    
+    realTimeChart.data.labels = labels;
+    realTimeChart.data.datasets[0].data = values;
+    realTimeChart.data.datasets[0].queryHashes = queryHashes;
+    realTimeChart.update();
+    
+    // Update chart title based on data type
+    const timeWindow = data.time_window || {};
+    const isHistorical = timeWindow.target_timestamp && timeWindow.target_timestamp !== '';
+    const dataTypeLabel = isHistorical ? 'Historical Analysis' : 'Live Data';
+    const timeLabel = isHistorical ? 
+        `(${new Date(timeWindow.target_timestamp).toLocaleString()})` : 
+        `(${new Date().toLocaleTimeString()})`;
+    
+    const chartTitle = `{{ top_queries.metric_label }} - {{ server.name }} - ${dataTypeLabel} ${timeLabel}`;
+    realTimeChart.data.datasets[0].label = chartTitle;
+}
+
+// Update query list display
+function updateQueryList(data) {
+    const queryListContainer = document.getElementById('liveQueryList');
+    if (!queryListContainer) return;
+    
+    if (!data.queries || data.queries.length === 0) {
+        const timeWindow = data.time_window || {};
+        const isHistorical = timeWindow.target_timestamp && timeWindow.target_timestamp !== '';
+        
+        queryListContainer.innerHTML = `
+            <div class="alert alert-info text-center">
+                <i class="fas fa-info-circle fa-2x mb-2"></i>
+                <h6>No Queries Found</h6>
+                <p>No queries found for {{ server.name }} in the selected time range.</p>
+                <small class="text-muted">
+                    ${isHistorical ? 
+                        `No queries found for the historical time period: ${timeWindow.target_timestamp}. Try expanding the time range or selecting a different time period.` : 
+                        'Try executing some queries on your database to see live data.'}
+                </small>
+            </div>
+        `;
+        return;
+    }
+    
+    const timeWindow = data.time_window || {};
+    const isHistorical = timeWindow.target_timestamp && timeWindow.target_timestamp !== '';
+    const dataType = isHistorical ? `Historical Data (${timeWindow.target_timestamp})` : 'Live Data';
+    
+    let html = `
+        <div class="alert alert-success">
+            <strong>${dataType} for {{ server.name }}</strong> - ${data.queries.length} queries found
+            <small class="float-end">${isHistorical ? 'Historical Analysis' : 'Updated: ' + new Date().toLocaleTimeString()}</small>
+        </div>
+    `;
+    
+    if (timeWindow.start && timeWindow.end) {
+        html += `
+            <div class="alert alert-info">
+                <small><strong>Time Range:</strong> ${new Date(timeWindow.start).toLocaleString()} - ${new Date(timeWindow.end).toLocaleString()}</small>
+            </div>
+        `;
+    }
+    
+    data.queries.forEach((query, index) => {
+        const firstExecution = query.first_execution ? new Date(query.first_execution).toLocaleString() : 'Unknown';
+        const lastExecution = query.last_execution ? new Date(query.last_execution).toLocaleString() : 'Unknown';
+        
+        html += `
+            <div class="card mb-2">
+                <div class="card-body p-3">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div class="flex-grow-1">
+                            <h6 class="mb-1">Query ${index + 1}</h6>
+                            <p class="text-muted small mb-1">${query.query_text}</p>
+                            <small class="text-muted">
+                                <strong>User:</strong> ${query.username || 'Unknown'} | 
+                                <strong>App:</strong> ${query.application || 'Unknown'} |
+                                <strong>Executions:</strong> ${query.executions || 0}
+                            </small>
+                            <br>
+                            <small class="text-muted">
+                                <strong>First:</strong> ${firstExecution} | 
+                                <strong>Last:</strong> ${lastExecution}
+                            </small>
+                        </div>
+                        <div class="text-end">
+                            <strong class="text-primary">${query.value}${getMetricUnit()}</strong>
+                            <br><small class="text-muted">${query.avg_duration || 0}ms avg</small>
+                            ${query.max_duration ? `<br><small class="text-warning">${query.max_duration}ms max</small>` : ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+    
+    queryListContainer.innerHTML = html;
+}
+
+// Get metric unit based on current metric type
+function getMetricUnit() {
+    const metricType = '{{ metric_type }}';
+    switch(metricType) {
+        case 'cpu': return 'ms';
+        case 'memory': return 'KB';
+        case 'io': return ' ops';
+        case 'performance': return 'ms';
+        default: return '';
+    }
+}
+
+// Show error message
+function showError(message) {
+    const errorContainer = document.getElementById('errorContainer');
+    if (errorContainer) {
+        errorContainer.innerHTML = `
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="fas fa-exclamation-triangle me-2"></i>${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        `;
+    }
+}
+
+// Category tabs functionality
+function showCategory(categoryId) {
+    // Hide all category content
+    document.querySelectorAll('.category-content').forEach(content => {
+        content.classList.add('d-none');
+    });
+    
+    // Remove active class from all tabs
+    document.querySelectorAll('.drill-down-tab').forEach(tab => {
+        tab.classList.remove('active');
+    });
+    
+    // Show selected category and activate tab
+    document.getElementById(categoryId).classList.remove('d-none');
+    event.target.classList.add('active');
+}
+
+// Manual refresh function
+function manualRefresh() {
+    console.log(`🔄 Manual refresh triggered for ${server.name}`);
+    const button = event.target;
+    const originalText = button.innerHTML;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Refreshing...';
+    button.disabled = true;
+    
+    refreshQueries();
+    
+    setTimeout(() => {
+        button.innerHTML = originalText;
+        button.disabled = false;
+    }, 2000);
+}
+
+// Add server name to console for debugging
+console.log(`🏢 Performance Drill Down loaded for server: {{ server.name }} (ID: {{ server.id }})`);
+
+// Start auto-refresh on page load
+document.addEventListener('DOMContentLoaded', function() {
+    if (document.getElementById('autoRefresh').checked) {
+        startAutoRefresh();
+    }
+    
+    // Initial data load
+    refreshQueries();
+});
+
+// Cleanup on page unload
+window.addEventListener('beforeunload', function() {
+    stopAutoRefresh();
+  });
+  </script>
+  {% endblock %} 

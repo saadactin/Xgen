@@ -1,0 +1,514 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ server.name }} - MongoDB Database - ActMon{% endblock %}
+
+{% block extra_css %}
+<style>
+    .mongodb-metric-card {
+        background: #fff;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        border-left: 4px solid #47a248;
+    }
+    
+    .metric-value {
+        font-size: 2rem;
+        font-weight: bold;
+        color: #47a248;
+        margin-bottom: 5px;
+    }
+    
+    .metric-label {
+        color: #6c757d;
+        font-size: 0.9rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    
+    .status-online { color: #28a745; }
+    .status-offline { color: #dc3545; }
+    .status-warning { color: #ffc107; }
+    
+    .mongodb-icon {
+        color: #47a248;
+        font-size: 2rem;
+        margin-right: 15px;
+    }
+    
+    .quick-access-card {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        text-decoration: none;
+        transition: all 0.3s ease;
+        border: 2px solid transparent;
+    }
+    
+    .quick-access-card:hover {
+        background: #e9ecef;
+        text-decoration: none;
+        border-color: #47a248;
+        transform: translateY(-2px);
+    }
+    
+    .replica-status {
+        padding: 10px 15px;
+        border-radius: 5px;
+        margin: 10px 0;
+    }
+    
+    .replica-master {
+        background-color: #d1ecf1;
+        border: 1px solid #bee5eb;
+        color: #0c5460;
+    }
+    
+    .replica-secondary {
+        background-color: #d4edda;
+        border: 1px solid #c3e6cb;
+        color: #155724;
+    }
+    
+    .replica-standalone {
+        background-color: #fff3cd;
+        border: 1px solid #ffeaa7;
+        color: #856404;
+    }
+    
+    .mongodb-metric {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        border-bottom: 1px solid #eee;
+    }
+    
+    .mongodb-metric:last-child {
+        border-bottom: none;
+    }
+    
+    .memory-bar {
+        width: 100%;
+        height: 10px;
+        background-color: #e9ecef;
+        border-radius: 5px;
+        overflow: hidden;
+        margin: 5px 0;
+    }
+    
+    .memory-fill {
+        height: 100%;
+        background-color: #47a248;
+        transition: width 0.3s ease;
+    }
+    
+    .operation-badge {
+        display: inline-block;
+        padding: 4px 8px;
+        margin: 2px 4px;
+        border-radius: 12px;
+        font-size: 0.875rem;
+        background-color: #47a248;
+        color: white;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Header -->
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex align-items-center mb-4">
+                <i class="fas fa-leaf mongodb-icon"></i>
+                <div>
+                    <h2 class="mb-1">{{ server.name }}
+                        {% if server.status == 'online' %}
+                            <span class="status-online">Online</span>
+                        {% else %}
+                            <span class="status-offline">{{ server.status|title }}</span>
+                        {% endif %}
+                    </h2>
+                    <p class="text-muted mb-0">
+                        MongoDB Database • {{ server.hostname }}:{{ server.port }} • {{ server.get_environment_display }}
+                    </p>
+                    {% if server.last_monitored %}
+                        <small class="text-muted">Last Updated: {{ server.last_monitored|date:"H:i:s" }}</small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Access Metrics -->
+    {% if metrics_summary %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4>MongoDB Performance Overview:</h4>
+        </div>
+        
+        <!-- Connections -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-info">
+                    {{ metrics_summary.connections|default:"0" }}
+                    <br><small style="font-size: 0.6em;">Max: {{ metrics_summary.max_connections }}</small>
+                </div>
+                <div class="metric-label">Connections</div>
+            </div>
+        </div>
+
+        <!-- Memory Usage -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-info">
+                    {{ metrics_summary.memory_usage_mb|default:"0"|floatformat:0 }}MB
+                </div>
+                <div class="metric-label">Resident Memory</div>
+            </div>
+        </div>
+
+        <!-- Index Hit Ratio -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.index_hit_ratio < 90 %}text-warning{% else %}text-success{% endif %}">
+                    {{ metrics_summary.index_hit_ratio|default:"0"|floatformat:1 }}%
+                </div>
+                <div class="metric-label">Index Hit</div>
+            </div>
+        </div>
+
+        <!-- Data Size -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-primary">
+                    {{ metrics_summary.data_size_mb|default:"0"|floatformat:0 }}MB
+                </div>
+                <div class="metric-label">Data Size</div>
+            </div>
+        </div>
+
+        <!-- Total Operations -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-info">
+                    {{ metrics_summary.database_specific.insert_operations|default:"0"|add:metrics_summary.database_specific.query_operations|default:"0" }}
+                </div>
+                <div class="metric-label">Total Ops</div>
+            </div>
+        </div>
+
+        <!-- Cluster Role -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                {% if metrics_summary.database_specific.is_master %}
+                    <div class="metric-value text-primary">
+                        <i class="fas fa-crown"></i>
+                    </div>
+                    <div class="metric-label">Primary</div>
+                {% elif metrics_summary.database_specific.is_secondary %}
+                    <div class="metric-value text-success">
+                        <i class="fas fa-server"></i>
+                    </div>
+                    <div class="metric-label">Secondary</div>
+                {% else %}
+                    <div class="metric-value text-muted">
+                        <i class="fas fa-circle"></i>
+                    </div>
+                    <div class="metric-label">Standalone</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Tab Navigation -->
+    <ul class="nav nav-tabs" role="tablist">
+        <li class="nav-item">
+            <a class="nav-link active" id="overview-tab" data-toggle="tab" href="#overview" role="tab">
+                <i class="fas fa-tachometer-alt"></i> Overview
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="operations-tab" data-toggle="tab" href="#operations" role="tab">
+                <i class="fas fa-cogs"></i> Operations
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="replica-tab" data-toggle="tab" href="#replica" role="tab">
+                <i class="fas fa-sitemap"></i> Replica Set
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="storage-tab" data-toggle="tab" href="#storage" role="tab">
+                <i class="fas fa-hdd"></i> Storage
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="performance-tab" data-toggle="tab" href="#performance" role="tab">
+                <i class="fas fa-chart-line"></i> Performance
+            </a>
+        </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content">
+        <!-- Overview Tab -->
+        <div class="tab-pane fade show active" id="overview" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <div class="mongodb-metric-card">
+                        <h6>Connection Statistics</h6>
+                        {% if metrics_summary %}
+                            <div class="mongodb-metric">
+                                <span>Current:</span>
+                                <strong>{{ metrics_summary.connections|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Available:</span>
+                                <strong>{{ metrics_summary.max_connections|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Total Created:</span>
+                                <strong>{{ metrics_summary.database_specific.total_created_connections|default:"0" }}</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No connection data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="mongodb-metric-card">
+                        <h6>Memory Usage</h6>
+                        {% if metrics_summary %}
+                            <div class="mongodb-metric">
+                                <span>Resident:</span>
+                                <strong>{{ metrics_summary.memory_usage_mb|default:"0"|floatformat:0 }}MB</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Virtual:</span>
+                                <strong>{{ metrics_summary.database_specific.virtual_memory_mb|default:"0"|floatformat:0 }}MB</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Mapped:</span>
+                                <strong>{{ metrics_summary.database_specific.mapped_memory_mb|default:"0"|floatformat:0 }}MB</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No memory data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Operations Tab -->
+        <div class="tab-pane fade" id="operations" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <div class="mongodb-metric-card">
+                        <h6>Operation Counters</h6>
+                        {% if metrics_summary.database_specific %}
+                            <div class="mongodb-metric">
+                                <span>Insert Operations:</span>
+                                <strong class="text-success">{{ metrics_summary.database_specific.insert_operations|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Query Operations:</span>
+                                <strong class="text-primary">{{ metrics_summary.database_specific.query_operations|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Update Operations:</span>
+                                <strong class="text-warning">{{ metrics_summary.database_specific.update_operations|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Delete Operations:</span>
+                                <strong class="text-danger">{{ metrics_summary.database_specific.delete_operations|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Command Operations:</span>
+                                <strong>{{ metrics_summary.database_specific.command_operations|default:"0" }}</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No operation data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="mongodb-metric-card">
+                        <h6>Document Metrics</h6>
+                        {% if metrics_summary.database_specific %}
+                            <div class="mongodb-metric">
+                                <span>Documents Inserted:</span>
+                                <strong class="text-success">{{ metrics_summary.database_specific.documents_inserted|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Documents Returned:</span>
+                                <strong class="text-primary">{{ metrics_summary.database_specific.documents_returned|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Documents Updated:</span>
+                                <strong class="text-warning">{{ metrics_summary.database_specific.documents_updated|default:"0" }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Documents Deleted:</span>
+                                <strong class="text-danger">{{ metrics_summary.database_specific.documents_deleted|default:"0" }}</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No document metrics available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Replica Set Tab -->
+        <div class="tab-pane fade" id="replica" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <div class="mongodb-metric-card">
+                        <h6>Replica Set Status</h6>
+                        {% if metrics_summary.database_specific %}
+                            {% if metrics_summary.database_specific.replication_set_name %}
+                                {% if metrics_summary.database_specific.is_master %}
+                                    <div class="replica-status replica-master">
+                                        <h6><i class="fas fa-crown"></i> Primary Node</h6>
+                                        <p><strong>Replica Set:</strong> {{ metrics_summary.database_specific.replication_set_name }}</p>
+                                        <p class="mb-0">This node is the primary in the replica set and handles all write operations.</p>
+                                    </div>
+                                {% elif metrics_summary.database_specific.is_secondary %}
+                                    <div class="replica-status replica-secondary">
+                                        <h6><i class="fas fa-server"></i> Secondary Node</h6>
+                                        <p><strong>Replica Set:</strong> {{ metrics_summary.database_specific.replication_set_name }}</p>
+                                        {% if metrics_summary.database_specific.replication_lag_ms %}
+                                            <p><strong>Lag:</strong> {{ metrics_summary.database_specific.replication_lag_ms }}ms</p>
+                                        {% endif %}
+                                        <p class="mb-0">This node is a secondary in the replica set and replicates data from the primary.</p>
+                                    </div>
+                                {% endif %}
+                                
+                                {% if metrics_summary.database_specific.is_shard %}
+                                    <div class="alert alert-info mt-3">
+                                        <h6><i class="fas fa-puzzle-piece"></i> Sharded Cluster</h6>
+                                        <p><strong>Chunks:</strong> {{ metrics_summary.database_specific.chunks_count }}</p>
+                                        <p class="mb-0">This instance is part of a sharded MongoDB cluster.</p>
+                                    </div>
+                                {% endif %}
+                            {% else %}
+                                <div class="replica-status replica-standalone">
+                                    <h6><i class="fas fa-circle"></i> Standalone Instance</h6>
+                                    <p class="mb-0">This MongoDB instance is not part of a replica set.</p>
+                                </div>
+                            {% endif %}
+                        {% else %}
+                            <p class="text-muted">No replica set data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Storage Tab -->
+        <div class="tab-pane fade" id="storage" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <div class="mongodb-metric-card">
+                        <h6>Database Storage</h6>
+                        {% if metrics_summary %}
+                            <div class="mongodb-metric">
+                                <span>Data Size:</span>
+                                <strong>{{ metrics_summary.data_size_mb|default:"0"|floatformat:1 }}MB</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Storage Size:</span>
+                                <strong>{{ metrics_summary.database_specific.storage_size_mb|default:"0"|floatformat:1 }}MB</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Index Size:</span>
+                                <strong>{{ metrics_summary.database_specific.index_size_mb|default:"0"|floatformat:1 }}MB</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Total Size:</span>
+                                <strong>{{ metrics_summary.total_size_mb|default:"0"|floatformat:1 }}MB</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No storage data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="mongodb-metric-card">
+                        <h6>WiredTiger Cache (if available)</h6>
+                        {% if metrics_summary.database_specific %}
+                            <div class="mongodb-metric">
+                                <span>Current Cache:</span>
+                                <strong>{{ metrics_summary.database_specific.wt_cache_current_bytes|default:"0"|filesizeformat }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Max Cache:</span>
+                                <strong>{{ metrics_summary.database_specific.wt_cache_max_bytes|default:"0"|filesizeformat }}</strong>
+                            </div>
+                            <div class="mongodb-metric">
+                                <span>Pages Evicted:</span>
+                                <strong>{{ metrics_summary.database_specific.wt_cache_pages_evicted|default:"0" }}</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No WiredTiger cache data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Performance Tab -->
+        <div class="tab-pane fade" id="performance" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <div class="mongodb-metric-card">
+                        <h6>Performance Metrics</h6>
+                        <p class="text-muted">Performance monitoring charts and detailed metrics will be displayed here.</p>
+                        
+                        {% if historical_metrics %}
+                            <p class="text-success">{{ historical_metrics.count }} historical data points available for analysis.</p>
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle"></i>
+                                <strong>MongoDB Performance Monitoring:</strong><br>
+                                Enhanced MongoDB-specific performance monitoring including operation analysis, index usage tracking, and WiredTiger metrics visualization will be available in this section.
+                            </div>
+                        {% else %}
+                            <p class="text-warning">No historical metrics available yet. Data will appear after the next collection cycle.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Auto-refresh functionality -->
+<script>
+$(document).ready(function() {
+    // Auto-refresh every 30 seconds
+    setInterval(function() {
+        location.reload();
+    }, 30000);
+    
+    // Add tooltip functionality
+    $('[data-toggle="tooltip"]').tooltip();
+    
+    // Add visual operation counters
+    $('.operation-badge').each(function() {
+        $(this).fadeIn(500);
+    });
+});
+</script>
+{% endblock %}

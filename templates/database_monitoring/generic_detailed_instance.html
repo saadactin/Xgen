@@ -1,0 +1,504 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ server.name }} - {{ server.database_type.display_name }} - ActMon{% endblock %}
+
+{% block extra_css %}
+<style>
+    .metric-card {
+        background: #fff;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        border-left: 4px solid #007bff;
+    }
+    
+    .metric-value {
+        font-size: 2rem;
+        font-weight: bold;
+        color: #007bff;
+        margin-bottom: 5px;
+    }
+    
+    .metric-label {
+        color: #6c757d;
+        font-size: 0.9rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    
+    .status-online { color: #28a745; }
+    .status-offline { color: #dc3545; }
+    .status-warning { color: #ffc107; }
+    
+    .database-icon {
+        font-size: 2rem;
+        margin-right: 15px;
+    }
+    
+    .database-type-sql { color: #0078d4; }
+    .database-type-mysql { color: #4479a1; }
+    .database-type-postgresql { color: #336791; }
+    .database-type-mongodb { color: #47a248; }
+    
+    .quick-access-card {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        text-decoration: none;
+        transition: all 0.3s ease;
+        border: 2px solid transparent;
+    }
+    
+    .quick-access-card:hover {
+        background: #e9ecef;
+        text-decoration: none;
+        border-color: #007bff;
+        transform: translateY(-2px);
+    }
+    
+    .quick-access-card .metric-value {
+        margin-bottom: 5px;
+    }
+    
+    .backup-info {
+        background: #fff3cd;
+        border: 1px solid #ffeaa7;
+        border-radius: 8px;
+        padding: 20px;
+        margin: 20px 0;
+    }
+    
+    .backup-info h4 {
+        color: #856404;
+        margin-bottom: 15px;
+    }
+    
+    .backup-info p {
+        color: #856404;
+        margin-bottom: 15px;
+    }
+    
+    .backup-recommendations {
+        list-style-type: none;
+        padding-left: 0;
+    }
+    
+    .backup-recommendations li {
+        background: #fff;
+        padding: 10px 15px;
+        margin-bottom: 10px;
+        border-radius: 5px;
+        border-left: 3px solid #ffc107;
+    }
+    
+    .backup-recommendations li:before {
+        content: "💡 ";
+        margin-right: 10px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Header -->
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex align-items-center mb-4">
+                {% if db_type == 'sqlserver' %}
+                    <i class="fas fa-database database-icon database-type-sql"></i>
+                {% elif db_type == 'mysql' %}
+                    <i class="fab fa-mysql database-icon database-type-mysql"></i>
+                {% elif db_type == 'postgresql' %}
+                    <i class="fas fa-elephant database-icon database-type-postgresql"></i>
+                {% elif db_type == 'mongodb' %}
+                    <i class="fas fa-leaf database-icon database-type-mongodb"></i>
+                {% else %}
+                    <i class="fas fa-server database-icon"></i>
+                {% endif %}
+                
+                <div>
+                    <h2 class="mb-1">{{ server.name }}
+                        {% if server.status == 'online' %}
+                            <span class="status-online">Online</span>
+                        {% else %}
+                            <span class="status-offline">{{ server.status|title }}</span>
+                        {% endif %}
+                    </h2>
+                    <p class="text-muted mb-0">
+                        {{ server.database_type.display_name }} • {{ server.hostname }}:{{ server.port }} • {{ server.get_environment_display }}
+                    </p>
+                    {% if server.last_monitored %}
+                        <small class="text-muted">Last Updated: {{ server.last_monitored|date:"H:i:s" }}</small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Access Metrics -->
+    {% if metrics_summary %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4>Quick Access:</h4>
+        </div>
+        
+        <!-- CPU -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.cpu_usage > 80 %}text-danger{% elif metrics_summary.cpu_usage > 60 %}text-warning{% else %}text-success{% endif %}">
+                    {% if metrics_summary.cpu_usage > 0 %}{{ metrics_summary.cpu_usage|floatformat:1 }}%{% else %}N/A{% endif %}
+                </div>
+                <div class="metric-label">CPU</div>
+            </div>
+        </div>
+
+        <!-- Memory -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.memory_percentage > 80 %}text-danger{% elif metrics_summary.memory_percentage > 60 %}text-warning{% else %}text-success{% endif %}">
+                    {% if metrics_summary.memory_percentage > 0 %}
+                        {{ metrics_summary.memory_percentage|floatformat:1 }}%
+                        <br><small style="font-size: 0.6em;">{{ metrics_summary.memory_usage_mb|floatformat:0 }}MB{% if db_type == 'sqlserver' %} / {{ metrics_summary.memory_usage_mb|add:1000|floatformat:0 }}MB{% endif %}</small>
+                    {% elif metrics_summary.memory_usage_mb > 0 %}
+                        {{ metrics_summary.memory_usage_mb|floatformat:0 }}MB
+                    {% else %}
+                        N/A
+                    {% endif %}
+                </div>
+                <div class="metric-label">Memory</div>
+            </div>
+        </div>
+
+        <!-- Connections -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-info">
+                    {{ metrics_summary.connections|default:"0" }}
+                    {% if metrics_summary.max_connections %}
+                        <br><small style="font-size: 0.6em;">Max: {{ metrics_summary.max_connections }}</small>
+                    {% endif %}
+                </div>
+                <div class="metric-label">
+                    {% if db_type == 'mysql' %}Threads{% else %}Conn{% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Cache/Buffer Hit Ratio -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.buffer_cache_hit_ratio < 90 %}text-warning{% else %}text-success{% endif %}">
+                    {% if db_type == 'mongodb' %}
+                        {{ metrics_summary.index_hit_ratio|default:"0"|floatformat:1 }}%
+                    {% else %}
+                        {{ metrics_summary.buffer_cache_hit_ratio|default:"0"|floatformat:1 }}%
+                    {% endif %}
+                </div>
+                <div class="metric-label">
+                    {% if db_type == 'mongodb' %}Index Hit{% else %}Cache{% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Database Specific Metric -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                {% if db_type == 'mysql' %}
+                    <div class="metric-value text-warning">{{ metrics_summary.slow_queries|default:"0" }}</div>
+                    <div class="metric-label">Slow Queries</div>
+                {% elif db_type == 'postgresql' %}
+                    <div class="metric-value text-info">{{ metrics_summary.locks_waiting|default:"0" }}</div>
+                    <div class="metric-label">Locks Wait</div>
+                {% elif db_type == 'mongodb' %}
+                    <div class="metric-value text-success">{{ metrics_summary.data_size_mb|default:"0"|floatformat:1 }}MB</div>
+                    <div class="metric-label">Data Size</div>
+                {% else %}
+                    <div class="metric-value text-info">{{ metrics_summary.blocked_processes|default:"0" }}</div>
+                    <div class="metric-label">Blocked</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Wait/Performance -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                {% if db_type == 'mysql' %}
+                    <div class="metric-value text-primary">{{ metrics_summary.queries_per_second|default:"0"|floatformat:2 }}</div>
+                    <div class="metric-label">Queries/sec</div>
+                {% elif db_type == 'postgresql' %}
+                    <div class="metric-value text-warning">{{ metrics_summary.deadlocks|default:"0" }}</div>
+                    <div class="metric-label">Deadlocks</div>
+                {% elif db_type == 'mongodb' %}
+                    <div class="metric-value text-info">{{ metrics_summary.total_size_mb|default:"0"|floatformat:1 }}MB</div>
+                    <div class="metric-label">Total Size</div>
+                {% else %}
+                    <div class="metric-value text-secondary">{{ metrics_summary.page_life_expectancy|default:"0" }}</div>
+                    <div class="metric-label">Page Life</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Tab Navigation -->
+    <ul class="nav nav-tabs" role="tablist">
+        <li class="nav-item">
+            <a class="nav-link active" id="backup-tab" data-toggle="tab" href="#backup" role="tab">
+                <i class="fas fa-save"></i> Backup
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="session-tab" data-toggle="tab" href="#session" role="tab">
+                <i class="fas fa-users"></i> Session
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="performance-tab" data-toggle="tab" href="#performance" role="tab">
+                <i class="fas fa-chart-line"></i> Performance
+            </a>
+        </li>
+        {% if db_type == 'sqlserver' %}
+        <li class="nav-item">
+            <a class="nav-link" id="sql-tab" data-toggle="tab" href="#sql" role="tab">
+                <i class="fas fa-code"></i> SQL Analysis
+            </a>
+        </li>
+        {% endif %}
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content">
+        <!-- Backup Tab -->
+        <div class="tab-pane fade show active" id="backup" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <h4>{{ server.database_type.display_name }} Backup Monitoring</h4>
+                    
+                    <div id="backup-status-container">
+                        <div class="d-flex justify-content-center">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="sr-only">Loading backup status...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Session Tab -->
+        <div class="tab-pane fade" id="session" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <h4>Session Information</h4>
+                    
+                    {% if metrics_summary.database_specific %}
+                    <div class="row">
+                        {% if db_type == 'mysql' %}
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>InnoDB Buffer Pool</h6>
+                                    <p><strong>Data Pages:</strong> {{ metrics_summary.database_specific.innodb_buffer_pool_pages_data }}</p>
+                                    <p><strong>Free Pages:</strong> {{ metrics_summary.database_specific.innodb_buffer_pool_pages_free }}</p>
+                                    <p><strong>Row Lock Waits:</strong> {{ metrics_summary.database_specific.innodb_row_lock_waits }}</p>
+                                    <p><strong>Avg Lock Time:</strong> {{ metrics_summary.database_specific.innodb_row_lock_time_avg }}ms</p>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>Replication Status</h6>
+                                    {% if metrics_summary.database_specific.replication_running %}
+                                        <p class="text-success"><strong>Status:</strong> Running</p>
+                                        <p><strong>Lag:</strong> {{ metrics_summary.database_specific.replication_lag|default:"0" }}s</p>
+                                    {% else %}
+                                        <p class="text-muted"><strong>Status:</strong> Not configured or not running</p>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% elif db_type == 'postgresql' %}
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>Transaction Activity</h6>
+                                    <p><strong>Commits/sec:</strong> {{ metrics_summary.database_specific.commits_per_second|floatformat:2 }}</p>
+                                    <p><strong>Rollbacks/sec:</strong> {{ metrics_summary.database_specific.rollbacks_per_second|floatformat:2 }}</p>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>WAL Activity</h6>
+                                    <p><strong>WAL Files:</strong> {{ metrics_summary.database_specific.wal_files }}</p>
+                                    <p><strong>WAL Size:</strong> {{ metrics_summary.database_specific.wal_size_mb|floatformat:1 }}MB</p>
+                                    <p><strong>Replication Slots:</strong> {{ metrics_summary.database_specific.replication_slot_count }}</p>
+                                </div>
+                            </div>
+                        {% elif db_type == 'mongodb' %}
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>Operations</h6>
+                                    <p><strong>Inserts:</strong> {{ metrics_summary.database_specific.insert_operations }}</p>
+                                    <p><strong>Queries:</strong> {{ metrics_summary.database_specific.query_operations }}</p>
+                                    <p><strong>Updates:</strong> {{ metrics_summary.database_specific.update_operations }}</p>
+                                    <p><strong>Deletes:</strong> {{ metrics_summary.database_specific.delete_operations }}</p>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>Cluster Status</h6>
+                                    {% if metrics_summary.database_specific.replication_set_name %}
+                                        <p><strong>Replica Set:</strong> {{ metrics_summary.database_specific.replication_set_name }}</p>
+                                        <p><strong>Is Master:</strong> {% if metrics_summary.database_specific.is_master %}<span class="text-success">Yes</span>{% else %}<span class="text-muted">No</span>{% endif %}</p>
+                                        <p><strong>Is Secondary:</strong> {% if metrics_summary.database_specific.is_secondary %}<span class="text-info">Yes</span>{% else %}<span class="text-muted">No</span>{% endif %}</p>
+                                    {% else %}
+                                        <p class="text-muted">Standalone Instance</p>
+                                    {% endif %}
+                                    
+                                    {% if metrics_summary.database_specific.is_shard %}
+                                        <p><strong>Sharded:</strong> <span class="text-info">Yes ({{ metrics_summary.database_specific.chunks_count }} chunks)</span></p>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="col-md-6">
+                                <div class="metric-card">
+                                    <h6>SQL Server Performance</h6>
+                                    <p><strong>Batch Requests/sec:</strong> {{ metrics_summary.database_specific.batch_requests_per_sec|floatformat:2 }}</p>
+                                    <p><strong>Page Reads/sec:</strong> {{ metrics_summary.database_specific.page_reads_per_sec|floatformat:2 }}</p>
+                                    <p><strong>Page Writes/sec:</strong> {{ metrics_summary.database_specific.page_writes_per_sec|floatformat:2 }}</p>
+                                    <p><strong>Lock Waits/sec:</strong> {{ metrics_summary.database_specific.lock_waits_per_sec|floatformat:2 }}</p>
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                    {% else %}
+                        <p class="text-muted">No recent session data available. Metrics collection may be in progress.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Performance Tab -->
+        <div class="tab-pane fade" id="performance" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <h4>Performance Overview</h4>
+                    <p class="text-muted">Performance monitoring charts and detailed metrics will be displayed here.</p>
+                    
+                    {% if historical_metrics %}
+                        <p class="text-success">{{ historical_metrics.count }} historical data points available for analysis.</p>
+                    {% else %}
+                        <p class="text-warning">No historical metrics available yet. Data will appear after the next collection cycle.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if db_type == 'sqlserver' %}
+        <!-- SQL Analysis Tab (SQL Server only) -->
+        <div class="tab-pane fade" id="sql" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <h4>SQL Analysis</h4>
+                    <p class="text-muted">Advanced SQL Server analysis tools and query performance data.</p>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- JavaScript -->
+<script>
+$(document).ready(function() {
+    // Load backup status
+    loadBackupStatus();
+    
+    function loadBackupStatus() {
+        $.ajax({
+            url: "{% url 'database_monitoring:database_backup_status_api' server.id %}",
+            type: 'GET',
+            success: function(data) {
+                if (data.success) {
+                    displayBackupStatus(data);
+                } else {
+                    displayBackupError(data);
+                }
+            },
+            error: function(xhr, status, error) {
+                displayBackupError({error: 'Failed to load backup status: ' + error});
+            }
+        });
+    }
+    
+    function displayBackupStatus(data) {
+        var html = '';
+        
+        if (data.database_type !== 'sqlserver') {
+            // Display database-specific backup information
+            var info = data.backup_info;
+            html = `
+                <div class="backup-info">
+                    <h4>${info.title}</h4>
+                    <p>${info.description}</p>
+                    
+                    <h5>Recommendations:</h5>
+                    <ul class="backup-recommendations">`;
+            
+            info.recommendations.forEach(function(rec) {
+                html += `<li>${rec}</li>`;
+            });
+            
+            html += `
+                    </ul>
+                    <div class="alert alert-info mt-3">
+                        <i class="fas fa-info-circle"></i>
+                        <strong>Note:</strong> This system focuses on performance monitoring. 
+                        For backup monitoring, use database-specific tools or configure automated backup scripts.
+                    </div>
+                </div>
+            `;
+        } else {
+            // For SQL Server, show actual backup status if available
+            if (data.databases && data.databases.length > 0) {
+                html = '<div class="table-responsive"><table class="table table-striped">';
+                html += '<thead><tr><th>Database</th><th>Recovery Model</th><th>Last Full Backup</th><th>Status</th></tr></thead><tbody>';
+                
+                data.databases.forEach(function(db) {
+                    html += `<tr>
+                        <td>${db.name}</td>
+                        <td>${db.recovery_model}</td>
+                        <td>${db.last_full_backup || 'Never'}</td>
+                        <td><span class="badge badge-${db.status_class}">${db.status}</span></td>
+                    </tr>`;
+                });
+                
+                html += '</tbody></table></div>';
+            }
+        }
+        
+        $('#backup-status-container').html(html);
+    }
+    
+    function displayBackupError(data) {
+        var errorHtml = `
+            <div class="alert alert-warning" role="alert">
+                <i class="fas fa-exclamation-triangle"></i>
+                <strong>Note:</strong> ${data.error || 'Unable to load backup status data.'}
+                <hr>
+                <p class="mb-0">
+                    <strong>{{ server.database_type.display_name }} Backup Monitoring:</strong><br>
+                    This system focuses on performance monitoring. For comprehensive backup monitoring, 
+                    please use database-specific backup tools and procedures.
+                </p>
+            </div>
+        `;
+        $('#backup-status-container').html(errorHtml);
+    }
+});
+</script>
+{% endblock %}

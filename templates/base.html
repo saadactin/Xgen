@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}ActMon - Enterprise Monitoring{% endblock %}</title>
+    
+    <!-- Load static files -->
+    {% load static %}
+    
+    <!-- Offline Fallback CSS (loaded first for immediate offline support) -->
+    <link href="{% static 'css/offline-fallback.css' %}" rel="stylesheet">
+    
+    <!-- Bootstrap CSS with local fallback -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" id="bootstrap-css">
+    
+    <!-- Font Awesome with local fallback -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet" id="fontawesome-css">
+    
+    <!-- Google Fonts (with fallback to system fonts) -->
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700&display=swap" rel="stylesheet" id="google-fonts">
+    
+    <!-- Custom CSS -->
+    <link href="{% static 'css/style.css' %}" rel="stylesheet">
+    
+    <!-- Compact Navigation Styles -->
+    <style>
+        /* Compact navbar styling */
+        .navbar {
+            padding: 0.15rem 0.75rem !important;  /* Further reduced from 0.25rem 1rem */
+            min-height: auto !important;
+        }
+        
+        .navbar-brand {
+            font-size: 1rem !important;          /* Reduced from 1.1rem */
+            padding: 0.15rem 0 !important;       /* Reduced from 0.25rem */
+        }
+        
+        .navbar-nav .nav-link {
+            padding: 0.15rem 0.5rem !important;  /* Reduced from 0.25rem 0.75rem */
+            font-size: 0.8rem !important;        /* Reduced from 0.85rem */
+            line-height: 1.1 !important;         /* Reduced from 1.2 */
+        }
+        
+        .navbar-toggler {
+            padding: 0.15rem 0.4rem !important;  /* Reduced from 0.25rem 0.5rem */
+            font-size: 0.8rem !important;        /* Reduced from 0.85rem */
+        }
+        
+        .dropdown-menu {
+            font-size: 0.8rem !important;        /* Reduced from 0.85rem */
+            padding: 0.15rem 0 !important;       /* Reduced from 0.25rem */
+        }
+        
+        .dropdown-item {
+            padding: 0.15rem 0.75rem !important; /* Reduced from 0.25rem 1rem */
+        }
+        
+        .dropdown-header {
+            padding: 0.15rem 0.75rem !important; /* Reduced from 0.25rem 1rem */
+            font-size: 0.75rem !important;       /* Reduced from 0.8rem */
+        }
+        
+        .badge {
+            font-size: 0.6rem !important;        /* Reduced from 0.65rem */
+            padding: 0.15rem 0.3rem !important;  /* Reduced from 0.2rem 0.4rem */
+        }
+        
+        /* Compact main content padding */
+        main.py-4 {
+            padding-top: 0.25rem !important;     /* Reduced from 0.5rem */
+            padding-bottom: 0.25rem !important;  /* Reduced from 0.5rem */
+        }
+    </style>
+    
+    {% block extra_css %}{% endblock %}
+    
+    <!-- Offline detection and resource management -->
+    <script>
+        // Early offline detection
+        if (!navigator.onLine) {
+            document.documentElement.classList.add('offline-mode');
+        }
+        
+        // Fallback font stack when Google Fonts fail
+        const fallbackFontStyle = document.createElement('style');
+        fallbackFontStyle.textContent = `
+            body { font-family: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        `;
+        document.head.appendChild(fallbackFontStyle);
+    </script>
+</head>
+<body {% if user.is_authenticated %}data-user-authenticated="true"{% endif %}>
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="{% url 'dashboard' %}">
+                <i class="fas fa-chart-line me-2"></i>ActMon
+            </a>
+            
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    {% if user.is_authenticated %}
+                        <!-- Main Dashboard -->
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'dashboard' %}">
+                                <i class="fas fa-tachometer-alt me-1"></i>Dashboard
+                            </a>
+                        </li>
+                        
+                        <!-- Database Monitoring Section -->
+                        {% if user.has_database_admin_access %}
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                                <i class="fas fa-database me-1"></i>Database Monitoring
+                            </a>
+                            <ul class="dropdown-menu">
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:server_list' %}">
+                                    <i class="fas fa-server me-2"></i>Servers
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:add_server' %}">
+                                    <i class="fas fa-plus me-2"></i>Add Server
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:alert_list' %}">
+                                    <i class="fas fa-exclamation-triangle me-2"></i>Database Alerts
+                                </a></li>
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:historical_dashboard' %}">
+                                    <i class="fas fa-chart-line me-2"></i>Historical Data
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:ml_insights_dashboard' %}">
+                                    <i class="fas fa-brain me-2"></i>ML Insights
+                                </a></li>
+                            </ul>
+                        </li>
+                        {% endif %}
+                        
+                        <!-- ERP Monitoring Section -->
+                        {% if user.has_database_admin_access %}
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                                <i class="fas fa-globe me-1"></i>ERP Monitoring
+                            </a>
+                            <ul class="dropdown-menu">
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:erp_monitoring_dashboard' %}">
+                                    <i class="fas fa-tachometer-alt me-2"></i>Dashboard
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:location_management' %}">
+                                    <i class="fas fa-map-marker-alt me-2"></i>Locations
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:target_management' %}">
+                                    <i class="fas fa-link me-2"></i>Targets
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:baseline_management' %}">
+                                    <i class="fas fa-chart-line me-2"></i>Baselines
+                                </a></li>
+                            </ul>
+                        </li>
+                        {% endif %}
+                        
+                        <!-- Alerts Section -->
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                                <i class="fas fa-exclamation-triangle me-1"></i>Alerts
+                            </a>
+                            <ul class="dropdown-menu">
+                                <li><a class="dropdown-item" href="{% url 'alerts' %}">
+                                    <i class="fas fa-desktop me-2"></i>System Alerts
+                                </a></li>
+                                {% if user.has_database_admin_access %}
+                                <li><a class="dropdown-item" href="{% url 'database_monitoring:alert_list' %}">
+                                    <i class="fas fa-database me-2"></i>Database Alerts
+                                </a></li>
+                                {% endif %}
+                            </ul>
+                        </li>
+                        
+                        <!-- User Management Section -->
+                        {% if user.has_manager_access %}
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                                <i class="fas fa-users me-1"></i>Users
+                            </a>
+                            <ul class="dropdown-menu">
+                                <li><a class="dropdown-item" href="{% url 'user_management' %}">
+                                    <i class="fas fa-user-cog me-2"></i>User Management
+                                </a></li>
+                                <li><a class="dropdown-item" href="{% url 'user_activity' %}">
+                                    <i class="fas fa-chart-bar me-2"></i>Activity Log
+                                </a></li>
+                            </ul>
+                        </li>
+                        {% endif %}
+                    {% endif %}
+                </ul>
+                
+                <ul class="navbar-nav">
+                    {% if user.is_authenticated %}
+                        <!-- Database Alerts Notification Bell -->
+                        <li class="nav-item dropdown me-3">
+                            <a class="nav-link position-relative" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <i class="fas fa-bell fa-lg"></i>
+                                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="navbarAlertCount" style="font-size: 0.6rem; display: none;">
+                                    0
+                                </span>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-end" style="width: 350px; max-height: 400px; overflow-y: auto;">
+                                <li><h6 class="dropdown-header">
+                                    <i class="fas fa-database me-2"></i>Database Alerts
+                                    <span class="badge bg-secondary ms-2" id="dropdownAlertCount">0</span>
+                                </h6></li>
+                                <li><hr class="dropdown-divider"></li>
+                                <div id="navbarAlertsContainer">
+                                    <li class="px-3 py-2 text-muted">
+                                        <i class="fas fa-spinner fa-spin me-2"></i>Loading alerts...
+                                    </li>
+                                </div>
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item text-center" href="{% url 'database_monitoring:alert_list' %}">
+                                    <i class="fas fa-external-link-alt me-2"></i>View All Alerts
+                                </a></li>
+                            </ul>
+                        </li>
+                        
+                        <!-- User Profile Dropdown -->
+                        <li class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                                <i class="fas fa-user-circle me-1"></i>{{ user.get_full_name|default:user.username }}
+                                <span class="badge bg-secondary ms-2">{{ user.get_role_display }}</span>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                <li><a class="dropdown-item" href="#">
+                                    <i class="fas fa-user me-2"></i>Profile
+                                </a></li>
+                                <li><a class="dropdown-item" href="#">
+                                    <i class="fas fa-cog me-2"></i>Settings
+                                </a></li>
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="{% url 'logout' %}">
+                                    <i class="fas fa-sign-out-alt me-2"></i>Logout
+                                </a></li>
+                            </ul>
+                        </li>
+                    {% else %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'login' %}">
+                                <i class="fas fa-sign-in-alt me-1"></i>Login
+                            </a>
+                        </li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="py-4">
+        {% if messages %}
+            <div class="container-fluid">
+                {% for message in messages %}
+                    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-dark text-light py-3 mt-5">
+        <div class="container">
+            <div class="row">
+                <div class="col-md-6">
+                    <p class="mb-0">
+                        <i class="fas fa-chart-line me-2"></i>
+                        <strong>ActMon</strong> - Enterprise Monitoring Solution
+                    </p>
+                </div>
+                <div class="col-md-6 text-end">
+                    <p class="mb-0">
+                        <i class="fas fa-calendar-alt me-1"></i>
+                        &copy; {% now "Y" %} All rights reserved
+                        <span class="online-only ms-2">
+                            <i class="fas fa-wifi text-success" title="Online"></i>
+                        </span>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts with offline fallbacks -->
+    <!-- jQuery with local fallback -->
+    <script src="{% static 'js/jquery-3.6.0.min.js' %}"></script>
+    <script>window.jQuery || document.write('<script src="https://code.jquery.com/jquery-3.6.0.min.js"><\/script>')</script>
+    
+    <!-- Bootstrap JS with local fallback -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" id="bootstrap-js"></script>
+    
+    <!-- Main application scripts -->
+    <script src="{% static 'js/error-handler.js' %}"></script>
+    <script src="{% static 'js/main.js' %}"></script>
+    <script src="{% static 'js/offline-handler.js' %}"></script>
+    
+    <!-- CSRF Token for AJAX requests -->
+    <script>
+        window.csrfToken = '{{ csrf_token }}';
+        
+        // Navbar Alerts Management
+        let navbarAlertsInterval;
+        
+        // Initialize navbar alerts when document is ready
+        document.addEventListener('DOMContentLoaded', function() {
+            // Only initialize alerts if user is authenticated and container exists
+            if (document.querySelector('[data-user-authenticated]') && document.getElementById('navbarAlertsContainer')) {
+                loadNavbarAlerts();
+                startNavbarAlertsRefresh();
+            }
+        });
+        
+        function loadNavbarAlerts() {
+            // Only load alerts if user is authenticated
+            if (!document.querySelector('[data-user-authenticated]')) {
+                return;
+            }
+            
+            fetch('{% url "database_monitoring:live_alerts_api" %}', {
+                credentials: 'same-origin',  // Include cookies for authentication
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRFToken': window.csrfToken
+                }
+            })
+                .then(response => {
+                    if (response.status === 401 || response.status === 403) {
+                        // User not authenticated or no access - hide alerts
+                        console.log('User not authenticated for alerts API');
+                        updateNavbarAlerts([]);
+                        return null;
+                    }
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    if (data && data.success) {
+                        updateNavbarAlerts(data.alerts || []);
+                    } else {
+                        updateNavbarAlerts([]);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error loading navbar alerts:', error);
+                    updateNavbarAlerts([]);
+                });
+        }
+        
+        function updateNavbarAlerts(alerts) {
+            const container = document.getElementById('navbarAlertsContainer');
+            const countBadge = document.getElementById('navbarAlertCount');
+            const dropdownCount = document.getElementById('dropdownAlertCount');
+            
+            if (!container) return;
+            
+            // Update count badges
+            const activeAlerts = alerts.filter(alert => alert.status === 'active');
+            const count = activeAlerts.length;
+            
+            if (countBadge) {
+                countBadge.textContent = count;
+                countBadge.style.display = count > 0 ? 'block' : 'none';
+            }
+            
+            if (dropdownCount) {
+                dropdownCount.textContent = count;
+            }
+            
+            // Update alerts content
+            if (alerts.length === 0) {
+                container.innerHTML = `
+                    <li class="px-3 py-3 text-center text-muted">
+                        <i class="fas fa-check-circle fa-2x mb-2 text-success"></i>
+                        <div>No active alerts</div>
+                        <small>All systems are running normally</small>
+                    </li>
+                `;
+                return;
+            }
+            
+            let alertsHtml = '';
+            alerts.slice(0, 5).forEach(alert => {
+                const severityClass = alert.severity === 'critical' ? 'danger' : 
+                                    alert.severity === 'high' ? 'warning' : 
+                                    alert.severity === 'medium' ? 'info' : 'success';
+                
+                alertsHtml += `
+                    <li class="dropdown-item py-2 border-bottom">
+                        <div class="d-flex align-items-start">
+                            <div class="flex-grow-1">
+                                <div class="d-flex justify-content-between align-items-start mb-1">
+                                    <strong class="text-${severityClass} small">${alert.title || 'Alert'}</strong>
+                                    <span class="badge bg-${severityClass} ms-2" style="font-size: 0.6rem;">
+                                        ${alert.severity.charAt(0).toUpperCase() + alert.severity.slice(1)}
+                                    </span>
+                                </div>
+                                <div class="text-muted small mb-1">${alert.description ? alert.description.substring(0, 60) + '...' : ''}</div>
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <small class="text-muted">
+                                        <i class="fas fa-server me-1"></i>${alert.server_name || 'Unknown'}
+                                    </small>
+                                    <small class="text-muted">${formatTimeAgo(alert.created_at)}</small>
+                                </div>
+                            </div>
+                        </div>
+                    </li>
+                `;
+            });
+            
+            container.innerHTML = alertsHtml;
+        }
+        
+        function startNavbarAlertsRefresh() {
+            // Refresh every 30 seconds
+            navbarAlertsInterval = setInterval(loadNavbarAlerts, 30000);
+        }
+        
+        function formatTimeAgo(timestamp) {
+            const now = new Date();
+            const alertTime = new Date(timestamp);
+            const diffMs = now - alertTime;
+            const diffMins = Math.floor(diffMs / 60000);
+            const diffHours = Math.floor(diffMs / 3600000);
+            const diffDays = Math.floor(diffMs / 86400000);
+            
+            if (diffMins < 1) return 'Just now';
+            if (diffMins < 60) return `${diffMins}m ago`;
+            if (diffHours < 24) return `${diffHours}h ago`;
+            return `${diffDays}d ago`;
+        }
+        
+        // Basic fallback for jQuery if it fails to load
+        if (typeof $ === 'undefined') {
+            window.$ = function(selector) {
+                return {
+                    ready: function(fn) { 
+                        if (document.readyState === 'loading') {
+                            document.addEventListener('DOMContentLoaded', fn);
+                        } else {
+                            fn();
+                        }
+                    }
+                };
+            };
+        }
+    </script>
+    
+    <!-- Fallback script for offline resources -->
+    <script>
+        // Setup fallbacks for CSS resources
+        document.getElementById('bootstrap-css').onerror = function() {
+            console.log('🔄 Bootstrap CSS fallback: Loading local version');
+            this.href = '{% static "vendor/bootstrap/css/bootstrap.min.css" %}';
+        };
+        
+        document.getElementById('fontawesome-css').onerror = function() {
+            console.log('🔄 Font Awesome fallback: Loading local version');
+            this.href = '{% static "vendor/fontawesome/css/all.min.css" %}';
+            // Also load offline fallback CSS
+            const fallbackCSS = document.createElement('link');
+            fallbackCSS.rel = 'stylesheet';
+            fallbackCSS.href = '{% static "css/offline-fallback.css" %}';
+            document.head.appendChild(fallbackCSS);
+        };
+        
+        document.getElementById('google-fonts').onerror = function() {
+            console.log('🔄 Google Fonts offline: Using system fonts');
+            this.remove();
+        };
+        
+        // Setup fallbacks for JS resources
+        document.getElementById('bootstrap-js').onerror = function() {
+            console.log('🔄 Bootstrap JS fallback: Loading local version');
+            this.src = '{% static "vendor/bootstrap/js/bootstrap.bundle.min.js" %}';
+        };
+        
+        // Load offline handler
+        if (typeof navigator !== 'undefined' && navigator.onLine !== undefined) {
+            const offlineScript = document.createElement('script');
+            offlineScript.src = '{% static "js/offline-handler.js" %}';
+            offlineScript.async = true;
+            document.head.appendChild(offlineScript);
+        }
+    </script>
+    
+    {% block extra_js %}{% endblock %}
+    <script src="{% static 'js/global-autocollect.js' %}"></script>
+</body>
+</html> 

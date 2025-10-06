@@ -1,0 +1,389 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ server.name }} - MySQL Database - ActMon{% endblock %}
+
+{% block extra_css %}
+<style>
+    .mysql-metric-card {
+        background: #fff;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        border-left: 4px solid #4479a1;
+    }
+    
+    .metric-value {
+        font-size: 2rem;
+        font-weight: bold;
+        color: #4479a1;
+        margin-bottom: 5px;
+    }
+    
+    .metric-label {
+        color: #6c757d;
+        font-size: 0.9rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    
+    .status-online { color: #28a745; }
+    .status-offline { color: #dc3545; }
+    .status-warning { color: #ffc107; }
+    
+    .mysql-icon {
+        color: #4479a1;
+        font-size: 2rem;
+        margin-right: 15px;
+    }
+    
+    .quick-access-card {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        text-decoration: none;
+        transition: all 0.3s ease;
+        border: 2px solid transparent;
+    }
+    
+    .quick-access-card:hover {
+        background: #e9ecef;
+        text-decoration: none;
+        border-color: #4479a1;
+        transform: translateY(-2px);
+    }
+    
+    .replication-status {
+        padding: 10px 15px;
+        border-radius: 5px;
+        margin: 10px 0;
+    }
+    
+    .replication-running {
+        background-color: #d4edda;
+        border: 1px solid #c3e6cb;
+        color: #155724;
+    }
+    
+    .replication-stopped {
+        background-color: #f8d7da;
+        border: 1px solid #f5c6cb;
+        color: #721c24;
+    }
+    
+    .innodb-metric {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        border-bottom: 1px solid #eee;
+    }
+    
+    .innodb-metric:last-child {
+        border-bottom: none;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Header -->
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex align-items-center mb-4">
+                <i class="fab fa-mysql mysql-icon"></i>
+                <div>
+                    <h2 class="mb-1">{{ server.name }}
+                        {% if server.status == 'online' %}
+                            <span class="status-online">Online</span>
+                        {% else %}
+                            <span class="status-offline">{{ server.status|title }}</span>
+                        {% endif %}
+                    </h2>
+                    <p class="text-muted mb-0">
+                        MySQL Database • {{ server.hostname }}:{{ server.port }} • {{ server.get_environment_display }}
+                    </p>
+                    {% if server.last_monitored %}
+                        <small class="text-muted">Last Updated: {{ server.last_monitored|date:"H:i:s" }}</small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Access Metrics -->
+    {% if metrics_summary %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4>MySQL Performance Overview:</h4>
+        </div>
+        
+        <!-- Threads Connected -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-info">
+                    {{ metrics_summary.connections|default:"0" }}
+                    <br><small style="font-size: 0.6em;">Max: {{ metrics_summary.max_connections }}</small>
+                </div>
+                <div class="metric-label">Threads</div>
+            </div>
+        </div>
+
+        <!-- Buffer Hit Ratio -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.buffer_cache_hit_ratio < 95 %}text-warning{% else %}text-success{% endif %}">
+                    {{ metrics_summary.buffer_cache_hit_ratio|default:"0"|floatformat:1 }}%
+                </div>
+                <div class="metric-label">Buffer Hit</div>
+            </div>
+        </div>
+
+        <!-- Slow Queries -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.slow_queries > 100 %}text-danger{% elif metrics_summary.slow_queries > 10 %}text-warning{% else %}text-success{% endif %}">
+                    {{ metrics_summary.slow_queries|default:"0" }}
+                </div>
+                <div class="metric-label">Slow Queries</div>
+            </div>
+        </div>
+
+        <!-- Queries per Second -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value text-primary">
+                    {{ metrics_summary.queries_per_second|default:"0"|floatformat:2 }}
+                </div>
+                <div class="metric-label">QPS</div>
+            </div>
+        </div>
+
+        <!-- InnoDB Row Locks -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                <div class="metric-value {% if metrics_summary.database_specific.innodb_row_lock_waits > 1000 %}text-danger{% elif metrics_summary.database_specific.innodb_row_lock_waits > 100 %}text-warning{% else %}text-success{% endif %}">
+                    {{ metrics_summary.database_specific.innodb_row_lock_waits|default:"0" }}
+                </div>
+                <div class="metric-label">Row Locks</div>
+            </div>
+        </div>
+
+        <!-- Replication Status -->
+        <div class="col-md-2 col-sm-4">
+            <div class="quick-access-card">
+                {% if metrics_summary.database_specific.replication_running %}
+                    <div class="metric-value text-success">
+                        <i class="fas fa-check-circle"></i>
+                    </div>
+                    <div class="metric-label">Replication</div>
+                    <small>{{ metrics_summary.database_specific.replication_lag|default:"0" }}s lag</small>
+                {% else %}
+                    <div class="metric-value text-muted">
+                        <i class="fas fa-minus-circle"></i>
+                    </div>
+                    <div class="metric-label">No Replication</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Tab Navigation -->
+    <ul class="nav nav-tabs" role="tablist">
+        <li class="nav-item">
+            <a class="nav-link active" id="overview-tab" data-toggle="tab" href="#overview" role="tab">
+                <i class="fas fa-tachometer-alt"></i> Overview
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="innodb-tab" data-toggle="tab" href="#innodb" role="tab">
+                <i class="fas fa-database"></i> InnoDB
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="replication-tab" data-toggle="tab" href="#replication" role="tab">
+                <i class="fas fa-copy"></i> Replication
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" id="performance-tab" data-toggle="tab" href="#performance" role="tab">
+                <i class="fas fa-chart-line"></i> Performance
+            </a>
+        </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content">
+        <!-- Overview Tab -->
+        <div class="tab-pane fade show active" id="overview" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <div class="mysql-metric-card">
+                        <h6>Connection Statistics</h6>
+                        {% if metrics_summary %}
+                            <div class="innodb-metric">
+                                <span>Current Threads:</span>
+                                <strong>{{ metrics_summary.connections }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>Max Connections:</span>
+                                <strong>{{ metrics_summary.max_connections }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>Slow Queries:</span>
+                                <strong class="{% if metrics_summary.slow_queries > 10 %}text-warning{% endif %}">{{ metrics_summary.slow_queries }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>Queries/sec:</span>
+                                <strong>{{ metrics_summary.queries_per_second|floatformat:2 }}</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No recent connection data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="mysql-metric-card">
+                        <h6>Query Statistics</h6>
+                        {% if metrics_summary.database_specific %}
+                            <div class="innodb-metric">
+                                <span>SELECT:</span>
+                                <strong>{{ metrics_summary.database_specific.com_select|default:"0" }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>INSERT:</span>
+                                <strong>{{ metrics_summary.database_specific.com_insert|default:"0" }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>UPDATE:</span>
+                                <strong>{{ metrics_summary.database_specific.com_update|default:"0" }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>DELETE:</span>
+                                <strong>{{ metrics_summary.database_specific.com_delete|default:"0" }}</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No recent query statistics available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- InnoDB Tab -->
+        <div class="tab-pane fade" id="innodb" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <div class="mysql-metric-card">
+                        <h6>Buffer Pool Status</h6>
+                        {% if metrics_summary.database_specific %}
+                            <div class="innodb-metric">
+                                <span>Data Pages:</span>
+                                <strong>{{ metrics_summary.database_specific.innodb_buffer_pool_pages_data|default:"0" }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>Free Pages:</span>
+                                <strong>{{ metrics_summary.database_specific.innodb_buffer_pool_pages_free|default:"0" }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>Hit Ratio:</span>
+                                <strong class="{% if metrics_summary.buffer_cache_hit_ratio < 95 %}text-warning{% else %}text-success{% endif %}">{{ metrics_summary.buffer_cache_hit_ratio|floatformat:2 }}%</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No InnoDB buffer pool data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="mysql-metric-card">
+                        <h6>Row Lock Statistics</h6>
+                        {% if metrics_summary.database_specific %}
+                            <div class="innodb-metric">
+                                <span>Row Lock Waits:</span>
+                                <strong class="{% if metrics_summary.database_specific.innodb_row_lock_waits > 100 %}text-warning{% endif %}">{{ metrics_summary.database_specific.innodb_row_lock_waits|default:"0" }}</strong>
+                            </div>
+                            <div class="innodb-metric">
+                                <span>Avg Lock Time:</span>
+                                <strong>{{ metrics_summary.database_specific.innodb_row_lock_time_avg|default:"0" }}ms</strong>
+                            </div>
+                        {% else %}
+                            <p class="text-muted">No row lock statistics available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Replication Tab -->
+        <div class="tab-pane fade" id="replication" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <div class="mysql-metric-card">
+                        <h6>Replication Status</h6>
+                        {% if metrics_summary.database_specific %}
+                            {% if metrics_summary.database_specific.replication_running %}
+                                <div class="replication-status replication-running">
+                                    <h6><i class="fas fa-check-circle"></i> Replication Active</h6>
+                                    <p><strong>Lag:</strong> {{ metrics_summary.database_specific.replication_lag|default:"0" }} seconds</p>
+                                    <p class="mb-0">The MySQL slave is successfully replicating from the master server.</p>
+                                </div>
+                            {% else %}
+                                <div class="replication-status replication-stopped">
+                                    <h6><i class="fas fa-times-circle"></i> Replication Not Active</h6>
+                                    <p class="mb-0">This MySQL instance is not configured as a slave or replication is not running.</p>
+                                </div>
+                            {% endif %}
+                        {% else %}
+                            <p class="text-muted">No replication data available.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Performance Tab -->
+        <div class="tab-pane fade" id="performance" role="tabpanel">
+            <div class="row mt-3">
+                <div class="col-12">
+                    <div class="mysql-metric-card">
+                        <h6>Performance Metrics</h6>
+                        <p class="text-muted">Performance monitoring charts and detailed metrics will be displayed here.</p>
+                        
+                        {% if historical_metrics %}
+                            <p class="text-success">{{ historical_metrics.count }} historical data points available for analysis.</p>
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle"></i>
+                                <strong>MySQL Performance Monitoring:</strong><br>
+                                Enhanced MySQL-specific performance monitoring including query analysis, slow query tracking, and InnoDB metrics visualization will be available in this section.
+                            </div>
+                        {% else %}
+                            <p class="text-warning">No historical metrics available yet. Data will appear after the next collection cycle.</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Auto-refresh functionality -->
+<script>
+$(document).ready(function() {
+    // Auto-refresh every 30 seconds
+    setInterval(function() {
+        location.reload();
+    }, 30000);
+    
+    // Add tooltip functionality
+    $('[data-toggle="tooltip"]').tooltip();
+});
+</script>
+{% endblock %}
